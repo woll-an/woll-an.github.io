@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dynamics — How robot arms move — Annika Wollschläger</title>
+  <meta name="description" content="Mass, gravity, centrifugal and Coriolis forces: which torques a robot arm needs to move, and what happens when you apply them.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script type="module" src="../../assets/js/arm-demo.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">How robot arms move</a><span>·</span><span>Part 7</span></p>
+    <h1 class="article__title">Dynamics</h1>
+    <p class="article__dek">So far we've told the robot where to be and how fast to get there. Its motors, though, only understand one thing: torque.</p>
+  </header>
+
+  <div class="prose">
+    <h2>Torques and forces</h2>
+    <p>Up to now we've assumed that we can command any velocity we like and the robot simply follows. Unfortunately, real robots don't work that way. Every abrupt change in velocity means a large acceleration, and by Newton's second law, $F = m \cdot a$, acceleration takes force. Too much force and the robot breaks, or at least its motors give up.</p>
+    <p>A quick word on force versus torque. A force causes linear acceleration of an object; a torque causes angular acceleration. Our joints rotate, so for them we care about torques. At the end-effector we mostly care about forces, for example how hard the gripper presses on a table.</p>
+    <p>How do we get from an end-effector force $f$ to the joint torques $\tau$ that produce it? With our almighty <a href="../jacobian/">Jacobian</a>:</p>
+    $$\tau = J(q)^T f$$
+    <p>Here $f$ has one entry per row of the Jacobian. For our planar arm that's a force in x, a force in y and a torque about the axis pointing out of the screen. This relationship holds when the arm is standing still or moving slowly; once it moves fast, the arm's own mass starts to matter too. That's what the rest of this post is about.</p>
+
+    <h2>Forces acting on the robot</h2>
+    <p>When a robot moves, several kinds of forces act on it at once.</p>
+
+    <h3>Inertia</h3>
+    <p>The first comes from accelerating the robot's own mass. We describe that mass with the <strong>mass matrix</strong>, also called the inertia matrix, $M(q)$. Multiply it by the joint accelerations $\ddot q$ and you get the torques needed to produce them: $M(q)\ddot q$.</p>
+    <p>The mass matrix depends on the joint angles $q$, because it makes a difference whether the arm is stretched out or folded. That may feel odd, since the arm doesn't get heavier when you stretch it. But an object's resistance to changing its rotation, its <em>inertia</em>, depends not only on its mass but also on how that mass is distributed around the axis of rotation. A figure skater uses exactly this in a pirouette: arms out, she spins slowly; arms pulled in, she spins faster, with the same body and the same mass.</p>
+
+    <h3>Gravity</h3>
+    <p>Gravity acts on the robot all the time, even when it isn't moving. (If you're operating your robot in space, feel free to skip this paragraph.) The gravity torques $g(q)$ also depend on the configuration. Holding your arm straight out in front of you is far more tiring than letting it hang at your side, even though it weighs the same. A robot experiences the same thing.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 300" role="img" aria-label="A two-link robot arm on a base. Gravity pulls down at the center of each link; the joint torques tau zero and tau one, drawn as curved arrows at the shoulder and elbow, lift it.">
+        <defs><marker id="dyn-ah" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M0,1 L9,5 L0,9 z" class="f-acc"/></marker></defs>
+        <line x1="140" y1="232" x2="260" y2="232" class="s"/>
+        <line x1="148" y1="232" x2="138" y2="244" class="s s-thin s-mute"/>
+        <line x1="162" y1="232" x2="152" y2="244" class="s s-thin s-mute"/>
+        <line x1="176" y1="232" x2="166" y2="244" class="s s-thin s-mute"/>
+        <line x1="190" y1="232" x2="180" y2="244" class="s s-thin s-mute"/>
+        <line x1="204" y1="232" x2="194" y2="244" class="s s-thin s-mute"/>
+        <line x1="218" y1="232" x2="208" y2="244" class="s s-thin s-mute"/>
+        <line x1="232" y1="232" x2="222" y2="244" class="s s-thin s-mute"/>
+        <line x1="246" y1="232" x2="236" y2="244" class="s s-thin s-mute"/>
+        <polygon points="184,232 216,232 208,200 192,200" class="s f-paper"/>
+        <rect x="-10" y="-10" width="169.9" height="20" rx="10" transform="translate(350,145) rotate(24.9)" class="s f-paper"/>
+        <rect x="-10" y="-10" width="179.8" height="20" rx="10" transform="translate(200,200) rotate(-20.1)" class="s f-paper"/>
+        <circle cx="200" cy="200" r="7" class="s f-bg"/>
+        <circle cx="350" cy="145" r="7" class="s f-bg"/>
+        <circle cx="486" cy="208" r="3.5" class="f-ink"/>
+        <line x1="275" y1="172.5" x2="275" y2="234.5" class="s"/>
+        <polygon points="275,242.5 270.5,232.5 279.5,232.5" class="f-ink"/>
+        <circle cx="275" cy="172.5" r="4.5" class="f-ink"/>
+        <text x="285" y="236.5" class="t-serif">m₁g</text>
+        <line x1="418" y1="176.5" x2="418" y2="238.5" class="s"/>
+        <polygon points="418,246.5 413.5,236.5 422.5,236.5" class="f-ink"/>
+        <circle cx="418" cy="176.5" r="4.5" class="f-ink"/>
+        <text x="428" y="240.5" class="t-serif">m₂g</text>
+        <line x1="200" y1="276" x2="418" y2="276" class="s s-thin s-mute"/>
+        <line x1="200" y1="269" x2="200" y2="283" class="s s-thin s-mute"/>
+        <line x1="418" y1="269" x2="418" y2="283" class="s s-thin s-mute"/>
+        <line x1="418" y1="252.5" x2="418" y2="267" class="s s-thin s-mute dash"/>
+        <text x="309" y="268" text-anchor="middle" class="t">lever arm</text>
+        <path d="M226,178.1 A34 34 0 0 0 167.2,191.2" class="s s-acc" marker-end="url(#dyn-ah)"/>
+        <text x="150" y="172" class="t-serif t-acc">τ₀</text>
+        <path d="M381.9,142.2 A32 32 0 0 0 322.3,129" class="s s-acc" marker-end="url(#dyn-ah)"/>
+        <text x="340" y="100" class="t-serif t-acc">τ₁</text>
+      </svg>
+      <figcaption>Gravity pulls at each link's center of mass; the joint torques hold the arm up.</figcaption>
+    </figure>
+
+    <h3>Centrifugal and Coriolis forces</h3>
+    <p>The last group depends on both the configuration and the velocity. You probably know the <strong>centrifugal force</strong> already: it's what keeps the water in a bucket when you swing it around over your head. It points radially away from the axis of rotation and grows with the mass, the distance from the axis and the square of the angular velocity: $m r \omega^2$.</p>
+    <p>The <strong>Coriolis force</strong> is harder to picture. Imagine firing a cannonball due north from the equator. The Earth's surface at the equator moves east at about 1,670 km/h, and the cannonball starts out with that eastward speed. Further north, the ground is closer to Earth's axis and moves east more slowly. The cannonball still carries its original eastward speed, so it gets ahead of the ground beneath it. To someone standing on the Earth, the ball seems to curve east, as if a sideways force pushed it. That apparent force is the Coriolis force. It shows up whenever something moves toward or away from the axis of a rotating system.</p>
+    <p>In a robot arm, this happens all the time. When the shoulder turns and the elbow bends at the same moment, the forearm's mass moves closer to or further from the shoulder axis and gets pushed sideways. Mathematically, centrifugal terms contain the square of a single joint velocity, $\dot q_i^2$, while Coriolis terms contain products of two different ones, $\dot q_i \dot q_j$. We collect both in one vector of torques, $c(q, \dot q)$.</p>
+
+    <h3>External forces</h3>
+    <p>Besides all these, the environment can push on the robot too, for example when it touches a surface or carries a payload. We call the resulting joint torques $\tau_{ext}$. If the environment applies a force $f_{ext}$ at the end-effector, the Jacobian from above turns it into joint torques: $\tau_{ext} = J(q)^T f_{ext}$.</p>
+
+    <h2>Inverse dynamics</h2>
+    <p>To counteract all of these, the motors apply torques in the joints, much like we tense our muscles to hold ourselves upright. The required torque $\tau$, a vector with one entry per joint, is the sum of the terms above:</p>
+    $$\tau = M(q)\ddot q + c(q, \dot q) + g(q) - \tau_{ext}$$
+    <p>The external torque has a minus sign because the environment's push helps or hinders the motors: whatever it already provides, the motors don't have to. You'll often see the Coriolis and centrifugal term written as $C(q, \dot q)\dot q$, with a matrix $C$; it's the same vector of torques.</p>
+    <p>This equation is called the <strong>inverse dynamics</strong>: given the joint positions, velocities and accelerations we want, it tells us the torques we need. In practice, nobody derives $M(q)$, $c(q, \dot q)$ and $g(q)$ by hand for a real robot. They're computed by modeling software from the robot's geometry and the mass of each link.</p>
+
+    <h2>Try it yourself</h2>
+    <p>Below is our three-link arm again, but now the sliders set the joint torques $\tau_0$, $\tau_1$ and $\tau_2$ instead of the angles. Each link is modeled as a uniform rod: 15 cm and 1 kg for the first two, 3 cm and 0.2 kg for the end-effector. Gravity pulls downward, and there's a little friction in every joint. The simulation solves the equation of motion</p>
+    $$M(q)\ddot q + c(q, \dot q) + g(q) + D\dot q = \tau$$
+    <p>where $D\dot q$ is that joint friction: a damping torque proportional to each joint's velocity. The arm starts hanging straight down, and the orange line traces where the end-effector has been.</p>
+    <arm-demo mode="dynamics"></arm-demo>
+    <p>A few experiments to try:</p>
+    <ul>
+      <li><strong>A gentle push.</strong> Set $\tau_0$ to about 1.5 Nm and leave the others at zero. The arm swings out, overshoots, swings back and only slowly settles. You've commanded a torque, not a position, so the arm keeps going until friction has eaten up the extra energy. Notice where it settles: the upper arm is tilted, but the forearm hangs straight down from the elbow, because nothing holds it up.</li>
+      <li><strong>Holding the arm out horizontally.</strong> How much torque does that take? Gravity pulls on the center of each rod, so the torque at a joint is the weight of every link beyond it times its horizontal lever arm, summed over those links. With the arm stretched out to the right, the centers of the three links sit 0.075 m, 0.225 m and 0.315 m from the base: $$\tau_0 = 9.81 \cdot (1 \cdot 0.075 + 1 \cdot 0.225 + 0.2 \cdot 0.315) \approx 3.56\ \text{Nm}$$ The elbow only carries the forearm and the end-effector, with lever arms of 0.075 m and 0.165 m: $$\tau_1 = 9.81 \cdot (1 \cdot 0.075 + 0.2 \cdot 0.165) \approx 1.06\ \text{Nm}$$ The tiny end-effector needs only $9.81 \cdot 0.2 \cdot 0.015 \approx 0.03$ Nm.</li>
+      <li><strong>Now try it.</strong> Press Reset, set $\tau_1$ to about 1 Nm first, then slide $\tau_0$ up slowly to about 3.3 Nm. The arm rises and wobbles to rest pointing right, somewhat below horizontal. Push $\tau_0$ past 3.5 Nm, or move it too quickly, and the arm swings over the top and starts spinning around its base. The same happens if you raise $\tau_0$ before $\tau_1$: with the elbow folded, the arm needs less torque to lift, so 3.3 Nm is suddenly far too much.</li>
+      <li><strong>The other way.</strong> Mirror everything with negative torques, about −1 Nm on $\tau_1$ and −3.3 Nm on $\tau_0$, and the arm points left instead.</li>
+    </ul>
+    <p>Why can't a constant torque hold the arm exactly horizontal? Because horizontal is where gravity's torque is largest. Tilt the arm up or down and the lever arms get shorter, so gravity's torque drops below 3.56 Nm. If you apply exactly 3.56 Nm and the arm drifts up a little, gravity weakens, the motor wins and the arm keeps rising. A torque alone doesn't know where the arm is supposed to be. To hold a position, the torque has to change as the arm moves, and that's what we'll build in the <a href="../impedance-control/">next part</a>.</p>
+    <div class="note">The friction values in the demo are deliberately small, so you can see the swinging. A real robot arm has much more friction in its gearboxes, and its controller adds damping on top.</div>
+
+    <h2>Forward dynamics</h2>
+    <p>Where there's an inverse dynamics, there's also a <strong>forward dynamics</strong>. It answers the opposite question: given the torques acting right now, how will the joints accelerate? We get it by rearranging the inverse dynamics:</p>
+    $$\ddot q = M(q)^{-1} \left(\tau - c(q, \dot q) - g(q) + \tau_{ext}\right)$$
+    <p>We can always do this, because the mass matrix is always invertible: every motion of the arm moves some mass, so no joint acceleration comes for free. The forward dynamics is exactly what the demo above computes, many times per second. It takes the torques from the sliders, works out $\ddot q$, and integrates that into new velocities and joint angles.</p>
+  </div>
+
+  <nav class="pager" id="pager" aria-label="Series navigation"></nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+<script type="module">
+  import { renderPager } from "../../assets/js/posts.js";
+  renderPager(document.getElementById("pager"), "dynamics");
+</script>
+</body>
+</html>

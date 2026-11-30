@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transformation matrices — How robot arms move — Annika Wollschläger</title>
+  <meta name="description" content="Rotation and transformation matrices: how one matrix rotates and moves a point, and why chaining them is so useful in robotics.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script type="module" src="../../assets/js/arm-demo.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">How robot arms move</a><span>·</span><span>Part 2</span></p>
+    <h1 class="article__title">Transformation matrices</h1>
+    <p class="article__dek">One small matrix can rotate and move a point at the same time, and chaining these matrices is how we follow a robot from its base to its tip.</p>
+  </header>
+
+  <div class="prose">
+    <h2>Rotation matrices</h2>
+    <p>Let's take a robot arm in two-dimensional space with three links. Links are the rigid parts of the robot, comparable to our bones. They're connected by rotational joints, which work much like your elbow: if you move only your forearm, your hand traces a circle around the elbow. The robot's "hand", the last link, is called the <strong>end-effector</strong>. It's the part that interacts with the world.</p>
+    <p>To describe this robot in Cartesian space, we first need an origin, the point where x and y are both zero. We could pick any point in the workspace, but to keep the math simple we put it at the center of the first joint. Positive x points to the right, positive y points up. Next, the link lengths: the first two links are 0.15 m long, and the end-effector is 0.03 m long. When all joints are at zero (from now on I'll write this as $q = [0, 0, 0]^T$), the links form one straight chain along the x-axis, so the tip of the end-effector sits at $(0.33, 0)$ with a rotation of 0, because $0.15 + 0.15 + 0.03 = 0.33$.</p>
+    <p class="note">For readability I often leave out units when it's clear from context whether a number is a length or an angle. The units I leave out are always SI units: meters (m) for lengths and radians (rad) for angles.</p>
+    <p>Back to the robot. In the demo below, only the first joint can move; q1 and q2 are locked at zero. Move the q0 slider and the end-effector travels in a circle around the origin.</p>
+    <arm-demo lock="q1 q2" trace></arm-demo>
+    <p>The pose of the end-effector now depends only on the angle of the first joint. So how do we compute the new position for a given angle $\phi$? To rotate a point counterclockwise about the origin by $\phi$, we multiply it by a <strong>rotation matrix</strong>. It may look a bit scary at first, but it's enormously useful:</p>
+    $$
+    R(\phi) = \begin{bmatrix}
+    \cos\phi &amp; -\sin\phi \\
+    \sin\phi &amp; \cos\phi
+    \end{bmatrix}
+    $$
+    <p>Multiplying a point by this matrix gives us the rotated point. For example, rotating the end-effector's starting position $(0.33, 0)$ by 0.5 rad moves it to $(0.29, 0.16)$:</p>
+    $$
+    p_{ee} = \begin{bmatrix}
+    \cos 0.5 &amp; -\sin 0.5 \\
+    \sin 0.5 &amp; \cos 0.5
+    \end{bmatrix}
+    \begin{bmatrix}
+    0.33 \\ 0
+    \end{bmatrix}
+    =
+    \begin{bmatrix}
+    0.29 \\ 0.16
+    \end{bmatrix}
+    $$
+    <p>Set q0 to 0.5 in the demo and the readout shows the same numbers.</p>
+    <p>A robot with a single moving joint has one degree of freedom. Of the three numbers in a 2D pose, we can choose only one; the other two follow from it. If we want the end-effector at y = 0.33, then x has to be 0 and the orientation has to be $\frac{\pi}{2}$. If we want an orientation of 0.5, then x has to be 0.29 and y has to be 0.16. A point like x = 0.1, y = 0.33 is simply out of reach.</p>
+
+    <h2>Transformation matrices</h2>
+    <p>We can now compute every point the end-effector reaches by turning the first joint. But all those points lie on one circle around the base, which isn't very useful for a robot. We want to reach any point in the workspace, with any orientation of the end-effector.</p>
+    <p>Let's see what happens if we move only the second joint. In this demo, q0 and q2 are locked at zero, so only the q1 slider works.</p>
+    <arm-demo lock="q0 q2" trace></arm-demo>
+    <p>The end-effector now circles around the second joint, with a smaller radius than before. So we can use the same kind of rotation matrix as for the first joint. This time, though, the center of rotation isn't the origin: it's shifted by $[0.15, 0]^T$. To handle that, we use a <strong>transformation matrix</strong>, which combines a rotation and a translation in a single 3×3 matrix. It holds the rotation matrix in the top left, the translation vector $[x, y]^T$ in the right-hand column, and $[0, 0, 1]$ in the bottom row. That last row looks pointless, but you'll soon see why it's so handy.</p>
+    $$
+    T(x, y, \phi) = \begin{bmatrix}
+    \cos\phi &amp; -\sin\phi &amp; x \\
+    \sin\phi &amp; \cos\phi &amp; y \\
+    0 &amp; 0 &amp; 1
+    \end{bmatrix}
+    $$
+    <p>Say we rotate the second joint by 0.5. In the transformation matrix we set $\phi = 0.5$, $x = 0.15$ and $y = 0$. Why 0.15 and 0? That's where the second joint sits, and so where the rotation happens.</p>
+    <p>The point we transform also changes. The tip still starts at $(0.33, 0)$ as seen from the origin, but the translation in the matrix already covers the first link. So we describe the tip as seen from the second joint: $(0.33 - 0.15, 0) = (0.18, 0)$. To multiply it by a 3×3 matrix, we append a 1 and get $[0.18, 0, 1]^T$. This 1 is what makes the last column of the matrix count: the translation gets added exactly once.</p>
+    $$
+    p_{ee} = \begin{bmatrix}
+    \cos 0.5 &amp; -\sin 0.5 &amp; 0.15 \\
+    \sin 0.5 &amp; \cos 0.5 &amp; 0 \\
+    0 &amp; 0 &amp; 1
+    \end{bmatrix}
+    \begin{bmatrix}
+    0.18 \\ 0 \\ 1
+    \end{bmatrix}
+    =
+    \begin{bmatrix}
+    0.31 \\ 0.09 \\ 1
+    \end{bmatrix}
+    $$
+    <p>Drop the trailing 1 and the end-effector is at $(0.31, 0.09)$. You can check this in the demo by setting q1 to 0.5.</p>
+    <p>The great thing about transformation matrices is that we can chain them. Think of $T_{A,B}$ as describing where frame B sits as seen from frame A: it turns coordinates measured from B into coordinates measured from A. If we also know $T_{B,C}$, where frame C sits as seen from B, then we get from C all the way back to A by multiplying the two:</p>
+    $$
+    T_{A,C} = T_{A,B} \cdot T_{B,C}
+    $$
+    <figure class="illo">
+      <svg viewBox="0 0 640 310" role="img" aria-label="Three coordinate frames A, B and C. Arrows lead from A to B and from B to C; a dashed orange arrow goes straight from A to C, their product.">
+        <path class="s s-thin" d="M94.5 273.2 Q185.5 230.7 271.5 215.2"/>
+        <path class="f-ink" d="M282.3 213.2 L272.4 220.1 L270.6 210.2 Z"/>
+        <text class="t" x="196" y="268">T<tspan dy="4" font-size="10">A,B</tspan></text>
+        <path class="s s-thin" d="M314.4 203.1 Q401.7 161.2 459.9 100.9"/>
+        <path class="f-ink" d="M467.5 93 L463.5 104.3 L456.3 97.4 Z"/>
+        <text class="t" x="418" y="168">T<tspan dy="4" font-size="10">B,C</tspan></text>
+        <path class="s s-acc dash" d="M90.1 267.6 Q235.3 90.6 451 81.2"/>
+        <path class="f-acc dash" d="M462 80.8 L451.2 86.2 L450.8 76.3 Z"/>
+        <text class="t t-acc" x="150" y="128">T<tspan dy="4" font-size="10">A,C</tspan></text>
+        <path class="s" d="M80 280 L123 280"/>
+        <path class="f-ink" d="M132 280 L123 284 L123 276 Z"/>
+        <path class="s" d="M80 280 L80 237"/>
+        <path class="f-ink" d="M80 228 L84 237 L76 237 Z"/>
+        <circle class="f-ink" cx="80" cy="280" r="4"/>
+        <text class="t-serif" x="66" y="306" text-anchor="middle">A</text>
+        <path class="s" d="M300 210 L341.5 221.1"/>
+        <path class="f-ink" d="M350.2 223.5 L340.5 225 L342.6 217.3 Z"/>
+        <path class="s" d="M300 210 L311.1 168.5"/>
+        <path class="f-ink" d="M313.5 159.8 L315 169.5 L307.3 167.4 Z"/>
+        <circle class="f-ink" cx="300" cy="210" r="4"/>
+        <text class="t-serif" x="298" y="240" text-anchor="middle">B</text>
+        <path class="s" d="M480 80 L522.3 72.5"/>
+        <path class="f-ink" d="M531.2 71 L523 76.5 L521.7 68.6 Z"/>
+        <path class="s" d="M480 80 L472.5 37.7"/>
+        <path class="f-ink" d="M471 28.8 L476.5 37 L468.6 38.3 Z"/>
+        <circle class="f-ink" cx="480" cy="80" r="4"/>
+        <text class="t-serif" x="500" y="104" text-anchor="middle">C</text>
+      </svg>
+      <figcaption>Two steps, A to B and B to C, make one transformation from A to C.</figcaption>
+    </figure>
+    <p>It's like giving directions in steps: "from the station, walk to the fountain; from the fountain, the bakery is two doors down." In the <a href="../forward-kinematics/">next part</a> we'll use exactly this to compute where the tip of the end-effector is when all three joints rotate.</p>
+  </div>
+
+  <nav class="pager" id="pager" aria-label="Series navigation"></nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+<script type="module">
+  import { renderPager } from "../../assets/js/posts.js";
+  renderPager(document.getElementById("pager"), "transformation-matrices");
+</script>
+</body>
+</html>

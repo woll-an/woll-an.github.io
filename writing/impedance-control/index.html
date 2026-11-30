@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Impedance control — How robot arms move — Annika Wollschläger</title>
+  <meta name="description" content="Impedance control lets us decide how a robot behaves when it touches the world: like a spring with the stiffness and damping we choose.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script type="module" src="../../assets/js/arm-demo.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">How robot arms move</a><span>·</span><span>Part 8</span></p>
+    <h1 class="article__title">Impedance control</h1>
+    <p class="article__dek">A robot that touches the world needs to control two things at once: where it goes and how hard it pushes. Impedance control does both by making the robot behave like a spring.</p>
+  </header>
+
+  <div class="prose">
+    <p>In this last part I explain what impedance control is about. Whenever I say "robot" here, I mean the kind we've used throughout the series: links and joints, with an end-effector at the tip to manipulate its surroundings.</p>
+
+    <h2>Impedance</h2>
+    <p>Let's start with the definition. <strong>Mechanical impedance</strong> measures how much a structure resists motion when a force acts on it, typically a force that pushes back and forth at some frequency. Its inverse is the <strong>admittance</strong>: the ratio of velocity to force.</p>
+    <p>Think of pushing a child on a swing, giving a push at the same point in every swing. The lower the swing's admittance, the more force you need to reach the same speed. A swing with a very high admittance would need only a tiny push, and the child would fly up to the sky. Wheeee!</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 300" role="img" aria-label="A person pushes a child on a swing with a force F; a dashed outline shows the child swinging high, shouting wheeee.">
+        <defs><marker id="swing-ah" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M0,1 L9,5 L0,9 z" class="f-acc"/></marker></defs>
+        <line x1="220" y1="24" x2="440" y2="24" class="s"/>
+        <g transform="translate(330,24) rotate(-55)"><line x1="0" y1="0" x2="0" y2="170" class="s s-mute dash"/><line x1="-22" y1="170" x2="30" y2="170" class="s s-mute dash"/><circle cx="-14" cy="104" r="14" class="s s-mute dash"/><polyline points="-12,119 -8,165 26,165 30,198" class="s s-mute dash"/><polyline points="-11,128 0,142" class="s s-mute dash"/></g>
+        <path d="M366.6,196.2 A176 176 0 0 0 456.6,146.3" class="s s-thin s-mute dash"/>
+        <g transform="translate(330,24)"><line x1="0" y1="0" x2="0" y2="170" class="s"/><line x1="-22" y1="170" x2="30" y2="170" class="s"/><circle cx="-14" cy="104" r="14" class="s"/><polyline points="-12,119 -8,165 26,165 30,198" class="s"/><polyline points="-11,128 0,142" class="s"/></g>
+        <text x="486" y="58" class="t-serif">wheeee!</text>
+        <line x1="150" y1="280" x2="420" y2="280" class="s s-thin s-mute"/>
+        <circle cx="230" cy="140" r="16" class="s"/>
+        <polyline points="214,280 230,225 248,280" class="s"/>
+        <line x1="230" y1="156" x2="230" y2="225" class="s"/>
+        <polyline points="230,172 256,180 278,170" class="s"/>
+        <polyline points="230,174 252,190 276,178" class="s"/>
+        <line x1="284" y1="172" x2="306" y2="172" class="s s-acc" marker-end="url(#swing-ah)"/>
+        <text x="284" y="160" class="t-serif t-acc">F</text>
+      </svg>
+      <figcaption>High admittance: a small push, a lot of speed.</figcaption>
+    </figure>
+    <p>In formulas, with impedance $Z$, force $F$ and velocity $v$: when force is the output, we talk about impedance, $F = Z \cdot v$. When velocity is the output, we talk about admittance, $v = Z^{-1} \cdot F$.</p>
+    <p>Why does this matter in robotics? Whenever the end-effector touches its environment, both the robot and the environment react to the contact. Most environments behave like an admittance: push on them and they move, or they don't. So the robot should behave as the complementary partner, an impedance: when it's displaced, it answers with a force. The aim of impedance control is to control both the robot's motion and its contact forces. To describe the relationship between the robot's force and its motion, we use mass-spring-damper systems.</p>
+
+    <h2>Mass-spring-damper systems</h2>
+    <p>Imagine you're a boxer. You pull on your gloves, ready to punch the heavy bag in front of you. How does the bag react when you hit it?</p>
+    <p>Let's first pretend that the bag is nothing but a mass. Remember Newton's second law, $F = m \cdot a$? When you punch a pure mass with a certain force, it accelerates, and the heavier the bag, the less it accelerates.</p>
+    <p>If the bag had an infinite mass, it wouldn't move at all. It would deform instead. So now let's pretend the bag behaves like a spring. Hooke's law says $F = k \cdot x$: when you hit the bag, its surface is pushed in until the spring's force balances your fist. How far it gives depends on the stiffness $k$ of the material; the stiffer the bag, the smaller the dent.</p>
+    <p>Now imagine you're not in the gym but at the bottom of a deep lake. Every punch is muuuuch slower, because the water damps your motion. The water pushes back with a force proportional to your fist's velocity, $F = -d \cdot v$, where $d$ is the damping coefficient. The faster you punch, the harder you have to push.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 300" role="img" aria-label="Left: a boxer punches a hanging heavy bag. Right: the same bag as a model, a mass m tied to a wall by a spring k and a damper d, pushed by a force F.">
+        <defs><marker id="bag-ah" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M0,1 L9,5 L0,9 z" class="f-acc"/></marker></defs>
+        <line x1="176" y1="22" x2="268" y2="22" class="s"/>
+        <line x1="222" y1="22" x2="222" y2="58" class="s"/>
+        <rect x="200" y="58" width="44" height="172" rx="22" class="s f-paper"/>
+        <line x1="40" y1="280" x2="270" y2="280" class="s s-thin s-mute"/>
+        <circle cx="92" cy="90" r="18" class="s"/>
+        <line x1="93" y1="108" x2="96" y2="192" class="s"/>
+        <polyline points="76,280 96,192 118,280" class="s"/>
+        <polyline points="94,126 110,160 124,122" class="s"/>
+        <circle cx="126" cy="117" r="6" class="s f-bg"/>
+        <polyline points="94,124 150,140 186,128" class="s"/>
+        <circle cx="192" cy="126" r="7" class="s f-bg"/>
+        <line x1="306" y1="60" x2="306" y2="250" class="s s-thin s-mute dash"/>
+        <line x1="600" y1="96" x2="600" y2="226" class="s"/>
+        <line x1="600" y1="104" x2="612" y2="94" class="s s-thin s-mute"/>
+        <line x1="600" y1="118" x2="612" y2="108" class="s s-thin s-mute"/>
+        <line x1="600" y1="132" x2="612" y2="122" class="s s-thin s-mute"/>
+        <line x1="600" y1="146" x2="612" y2="136" class="s s-thin s-mute"/>
+        <line x1="600" y1="160" x2="612" y2="150" class="s s-thin s-mute"/>
+        <line x1="600" y1="174" x2="612" y2="164" class="s s-thin s-mute"/>
+        <line x1="600" y1="188" x2="612" y2="178" class="s s-thin s-mute"/>
+        <line x1="600" y1="202" x2="612" y2="192" class="s s-thin s-mute"/>
+        <line x1="600" y1="216" x2="612" y2="206" class="s s-thin s-mute"/>
+        <rect x="384" y="116" width="70" height="90" rx="4" class="s f-paper"/>
+        <text x="419" y="168" text-anchor="middle" class="t-serif">m</text>
+        <polyline points="454,136 472,136 476.6,125 485.8,147 494.9,125 504.1,147 513.2,125 522.4,147 531.6,125 540.8,147 549.9,125 559.1,147 568.2,125 577.4,147 582,136 600,136" class="s"/>
+        <text x="527" y="114" text-anchor="middle" class="t-serif">k</text>
+        <line x1="454" y1="186" x2="530" y2="186" class="s"/>
+        <line x1="530" y1="174" x2="530" y2="198" class="s"/>
+        <polyline points="512,170 568,170 568,202 512,202" class="s"/>
+        <line x1="568" y1="186" x2="600" y2="186" class="s"/>
+        <text x="540" y="232" text-anchor="middle" class="t-serif">d</text>
+        <line x1="330" y1="161" x2="376" y2="161" class="s s-acc" marker-end="url(#bag-ah)"/>
+        <text x="346" y="148" class="t-serif t-acc">F</text>
+      </svg>
+      <figcaption>The heavy bag as a mass, a spring and a damper.</figcaption>
+    </figure>
+    <p>If we describe the robot as a mass-spring-damper system, the force it takes to move it combines all three effects:</p>
+    $$F = m \cdot a + d \cdot v + k \cdot x$$
+    <p>To get the impedance, the ratio of force to velocity, we'd like everything in terms of $v$. But the acceleration $a$ is the derivative of the velocity and the position $x$ is its integral. The Laplace transform turns differentiating into multiplying by $s$ and integrating into dividing by $s$, so</p>
+    $$F(s) = \left(m s + d + \frac{k}{s}\right) V(s)$$
+    <p>and the impedance is $Z(s) = m s + d + \frac{k}{s}$.</p>
+
+    <h2>Impedance control</h2>
+    <p>By controlling the impedance, we decide how the robot behaves when it interacts with its environment, mainly by choosing its stiffness and damping. We could make it behave like a very soft spring, with high <em>compliance</em>. Push it, and it would swing back and forth around its starting position. Add damping, and it swings less; with enough damping it returns to its starting position without oscillating at all. Make it stiff instead, and it only moves when the environment pushes on it with large forces.</p>
+    <p>Let's compare this to two other strategies: position control and force control. In <strong>position control</strong>, we command a position and the robot tries to reach it no matter what. If something is in the way, it pushes harder and harder, and those forces can damage the robot, the workpiece or whatever it bumped into. With impedance control we limit the force indirectly: the further the robot is pushed off course, the more force it applies, but only as much as the spring we chose allows. This is especially useful when there's uncertainty. Say a drill hole is slightly misplaced. A compliant robot yields to the contact forces and slides into the hole, instead of getting stuck trying to reach the exact position it was told.</p>
+    <p>Why not use <strong>force control</strong> instead? Force control works poorly when the end-effector isn't touching anything, because a force with nothing to push against just accelerates the robot. Think of walking up a staircase and wrongly believing there's one more step at the top. You lift your foot and push down onto the step that isn't there. Your foot drops much faster than expected, and you struggle to keep your balance.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 300" role="img" aria-label="A person at the top of a staircase lifts a foot onto a dashed outline of a step that is not there and pushes down into empty space.">
+        <defs><marker id="stair-ah" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M0,1 L9,5 L0,9 z" class="f-acc"/></marker></defs>
+        <polyline points="120,280 200,280 200,244 270,244 270,208 340,208 340,172 540,172" class="s"/>
+        <polyline points="410,172 410,136 480,136" class="s s-mute dash"/>
+        <circle cx="384" cy="34" r="16" class="s"/>
+        <line x1="385" y1="50" x2="389" y2="108" class="s"/>
+        <line x1="389" y1="108" x2="378" y2="172" class="s"/>
+        <polyline points="389,108 432,104 440,134 452,134" class="s"/>
+        <polyline points="386,62 370,96" class="s"/>
+        <polyline points="386,62 404,84 414,80" class="s"/>
+        <line x1="446" y1="142" x2="446" y2="160" class="s s-acc" marker-end="url(#stair-ah)"/>
+        <text x="458" y="162" class="t-serif t-acc">F</text>
+      </svg>
+      <figcaption>Pushing down on a step that isn't there.</figcaption>
+    </figure>
+    <p>A robot that tries to apply a force while its end-effector is in free space has the same problem. The big advantage of impedance control is that it controls the motion and the force of the end-effector at the same time.</p>
+
+    <h2>The math</h2>
+    <p>Let's look at some formulas again. From the <a href="../dynamics/">dynamics</a> part, the robot's equation of motion in joint space is</p>
+    $$M(q)\ddot q + c(q, \dot q) + g(q) = \tau + \tau_{ext}$$
+    <p>where $M(q)$ is the mass matrix, $c(q, \dot q)$ the Coriolis and centrifugal torques, $g(q)$ the gravity torques, $\tau$ the motor torques and $\tau_{ext}$ the torques caused by the environment. As the control law, we choose desired joint angles, velocities and accelerations, $q_d$, $\dot q_d$ and $\ddot q_d$, and command</p>
+    $$\tau = K(q_d - q) + D(\dot q_d - \dot q) + M(q)\ddot q_d + c(q, \dot q) + g(q)$$
+    <p>$K$ is the stiffness matrix and $D$ the damping matrix, and we choose both. The first two terms are a spring and a damper pulling the robot toward where it should be. The last three are the torques the robot would need to follow the desired motion perfectly, which we know from the inverse dynamics. Insert the control law into the equation of motion, and the Coriolis and gravity terms cancel. Writing $e = q - q_d$ for how far the robot is from where it should be, we're left with</p>
+    $$M(q)\ddot e + D\dot e + K e = \tau_{ext}$$
+    <p>That's exactly our mass-spring-damper equation, $F = m a + d v + k x$, written for the robot's joints. Toward its environment, the robot behaves like a mass-spring-damper system, with a stiffness and damping we picked ourselves.</p>
+    <p>This also fixes the problem from the <a href="../dynamics/">dynamics demo</a>, where a constant torque couldn't hold the arm still. The spring term changes the torque as soon as the arm drifts away from $q_d$, and the damping term stops it from swinging around.</p>
+    <div class="note">A few things to keep in mind. First, the control law only works as well as our model: if $M(q)$, $c(q, \dot q)$ or $g(q)$ are off, the robot won't behave exactly like the spring we designed. Second, we've shaped the stiffness and the damping, but the mass in the closed loop is still the robot's own $M(q)$. Changing the apparent mass as well requires measuring the external forces with a force sensor. Third, in practice we usually want to specify the stiffness at the end-effector rather than at each joint. The <a href="../jacobian/">Jacobian</a> takes care of that, turning a Cartesian spring force $f$ into joint torques with $\tau = J(q)^T f$.</div>
+
+    <h2>Closing the series</h2>
+    <p>That's the end of the series. We started with a phone call and a robot that couldn't tell us where it was. Along the way we picked up poses, transformation matrices, forward and inverse kinematics, the Jacobian, singularities and dynamics, and we've ended with a robot that can touch the world gently. Each of these topics goes much deeper than I could cover here, but I hope you now have a feel for how the pieces fit together, and enough intuition to dig into whichever one caught your interest.</p>
+  </div>
+
+  <nav class="pager" id="pager" aria-label="Series navigation"></nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+<script type="module">
+  import { renderPager } from "../../assets/js/posts.js";
+  renderPager(document.getElementById("pager"), "impedance-control");
+</script>
+</body>
+</html>

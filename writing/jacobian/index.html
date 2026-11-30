@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The robot Jacobian — How robot arms move — Annika Wollschläger</title>
+  <meta name="description" content="The robot Jacobian relates the angular velocities of the joints to the linear and angular velocity of the end-effector.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script type="module" src="../../assets/js/arm-demo.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">How robot arms move</a><span>·</span><span>Part 5</span></p>
+    <h1 class="article__title">The robot Jacobian</h1>
+    <p class="article__dek">Robots aren't statues. Once we know where the end-effector is, the next question is how fast it's moving.</p>
+  </header>
+
+  <div class="prose">
+    <p>We now know how the pose of the end-effector in Cartesian space relates to the configuration of the robot, in both directions. But robots aren't statues. They move around a lot, and we want to know how fast.</p>
+
+    <h2>Linear and angular velocity</h2>
+    <p>Let's quickly refresh what we know about velocity. In school we learned that velocity is distance over time or, more precisely, the rate of change of position: its time derivative. The linear velocity $v$ is</p>
+    <p>$$v = \frac{ds}{dt}$$</p>
+    <p>and the angular velocity $\omega$ is</p>
+    <p>$$\omega = \frac{d\theta}{dt}$$</p>
+    <p>A quick note on notation: from now on I'll write a dot over a value for its time derivative. Instead of $\frac{dq}{dt}$ for the joint velocity, I'll write $\dot{q}$. Two dots mean the second derivative, $\ddot{q}$, and so on.</p>
+    <p>The angular velocity of a joint is easy to read off: it's the angle the joint turns through divided by the time it took. In the demo below, only $q_1$ is free; $q_0$ and $q_2$ are locked at zero. The slider for $q_1$ goes from $-\pi$ to $\pi$, so if you drag it from one end to the other in one second, the joint turns with an angular velocity of $2\pi$ rad/s (positive or negative, depending on the direction).</p>
+    <arm-demo lock="q0 q2" trace></arm-demo>
+    <p>But what's the linear velocity of the end-effector? The trail shows that its tip moves on a circle around the elbow. We can split its velocity $v_{ee}$ into two components: one in the x-direction and one in the y-direction.</p>
+    <p>With $q_0$ and $q_2$ locked at zero, the last two links behave like one rigid link of length $l_1 + l_2$. Plugging $q_0 = q_2 = 0$ into the <a href="../forward-kinematics/">forward kinematics</a> gives the position of the tip:</p>
+    <p>$$p_{ee} = \begin{bmatrix} l_0 + (l_1 + l_2) \cos(q_1) \\ (l_1 + l_2) \sin(q_1) \end{bmatrix}$$</p>
+    <p>Here $q_1$ changes over time, while the link lengths are constant. Taking the time derivative, with the chain rule bringing out a factor $\dot{q}_1$, gives the velocity:</p>
+    <p>$$v_{ee} = \dot{p}_{ee} = (l_1 + l_2) \begin{bmatrix} -\sin(q_1) \\ \cos(q_1) \end{bmatrix} \dot{q}_1$$</p>
+    <p>The vector $[-\sin(q_1), \cos(q_1)]^T$ is perpendicular to the link, so the tip always moves along the circle, just like the trail shows. Its speed is the combined link length times the angular velocity: with your one-second sweep, that's $0.18\,\text{m} \cdot 2\pi\,\text{rad/s} \approx 1.1$ m/s. It's the same reason the outside of a merry-go-round moves faster than the middle.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 320" role="img" aria-label="The arm with q0 and q2 locked at zero: link l0 lies flat, and links l1 and l2 form one rigid bar of length l1 plus l2 that turns about the elbow by q1. The tip moves on a dashed circle around the elbow, and its velocity arrow v_ee is tangent to that circle, at a right angle to the bar.">
+        <circle cx="318" cy="168" r="142" class="s s-thin s-mute dash"/>
+        <line x1="318" y1="168" x2="480" y2="168" class="s s-thin s-mute dash"/>
+        <path d="M364 168 A46 46 0 0 0 356.1 142.3" class="s s-thin"/>
+        <text x="377.3" y="154.9" text-anchor="middle" class="t">q₁</text>
+        <path d="M427.4 94.2 L421.8 85.9 L430.1 80.3" class="s s-thin s-mute"/>
+        <rect x="-5.5" y="-5.5" width="129" height="11" rx="5.5" transform="translate(200 168) rotate(0)" class="f-teal"/>
+        <rect x="-5.5" y="-5.5" width="129" height="11" rx="5.5" transform="translate(318 168) rotate(-34)" class="f-acc"/>
+        <polygon points="411.9,96.2 435.7,88.6 419.7,107.8" class="f-gold"/>
+        <circle cx="200" cy="168" r="6" class="f-ink"/>
+        <circle cx="200" cy="168" r="2.4" class="f-bg"/>
+        <circle cx="318" cy="168" r="6" class="f-ink"/>
+        <circle cx="318" cy="168" r="2.4" class="f-bg"/>
+        <circle cx="415.8" cy="102" r="6" class="f-ink"/>
+        <circle cx="415.8" cy="102" r="2.4" class="f-bg"/>
+        <line x1="435.7" y1="88.6" x2="401.1" y2="37.2" class="s"/>
+        <polygon points="394.3,27.2 396.6,40.2 405.5,34.2" class="f-ink"/>
+        <text x="380.3" y="27.2" text-anchor="end" class="t-serif">vₑₑ</text>
+        <text x="356.3" y="123.1" text-anchor="end" class="t">l₁ + l₂</text>
+      </svg>
+      <figcaption>Turning only the elbow, the tip moves on a circle, with its velocity tangent to it.</figcaption>
+    </figure>
+
+    <h2>The Jacobian matrix</h2>
+    <p>I've written a lot about angular and linear velocity without once mentioning the title of this post. The Jacobian is a matrix named after the mathematician Carl Gustav Jacobi. In robotics, we use it to express the relationship between the angular velocities of the joints and the linear and angular velocity of the end-effector:</p>
+    <p>$$\dot{p}_{ee} = J_{ee} \, \dot{q}$$</p>
+    <p>where $\dot{p}_{ee} = [\dot{x}, \dot{y}, \dot{\phi}]^T$ and $\dot{q} = [\dot{q}_0, \dot{q}_1, \dot{q}_2]^T$. $J_{ee}$ holds all partial derivatives of the forward kinematics. The first two rows belong to the position $(x, y)$ and the last row to the end-effector angle $\phi$:</p>
+    <p>$$J_{ee} = \begin{bmatrix} \frac{\partial x}{\partial q_0} &amp; \frac{\partial x}{\partial q_1} &amp; \frac{\partial x}{\partial q_2} \\ \frac{\partial y}{\partial q_0} &amp; \frac{\partial y}{\partial q_1} &amp; \frac{\partial y}{\partial q_2} \\ \frac{\partial \phi}{\partial q_0} &amp; \frac{\partial \phi}{\partial q_1} &amp; \frac{\partial \phi}{\partial q_2} \end{bmatrix}$$</p>
+    <p>Each column tells you what one joint does on its own: column $i$ is the end-effector velocity you get when joint $i$ turns at 1 rad/s and all the others stand still. The full velocity is just the sum of the columns, each weighted by its joint's velocity.</p>
+    <p>A quick refresher on partial derivatives: $\frac{\partial x}{\partial q_0}$ means we take the formula for $x$, treat every variable except $q_0$ as a constant, and differentiate. For $x$ we get</p>
+    <p>$$\frac{\partial x}{\partial q_0} = -l_0 \sin(q_0) - l_1 \sin(q_0 + q_1) - l_2 \sin(q_0 + q_1 + q_2)$$</p>
+    <p>$$\frac{\partial x}{\partial q_1} = -l_1 \sin(q_0 + q_1) - l_2 \sin(q_0 + q_1 + q_2)$$</p>
+    <p>$$\frac{\partial x}{\partial q_2} = -l_2 \sin(q_0 + q_1 + q_2)$$</p>
+    <p>The same for $y$:</p>
+    <p>$$\frac{\partial y}{\partial q_0} = l_0 \cos(q_0) + l_1 \cos(q_0 + q_1) + l_2 \cos(q_0 + q_1 + q_2)$$</p>
+    <p>$$\frac{\partial y}{\partial q_1} = l_1 \cos(q_0 + q_1) + l_2 \cos(q_0 + q_1 + q_2)$$</p>
+    <p>$$\frac{\partial y}{\partial q_2} = l_2 \cos(q_0 + q_1 + q_2)$$</p>
+    <p>Since $\phi = q_0 + q_1 + q_2$, the partial derivatives for $\phi$ are all the same:</p>
+    <p>$$\frac{\partial \phi}{\partial q_0} = \frac{\partial \phi}{\partial q_1} = \frac{\partial \phi}{\partial q_2} = 1$$</p>
+    <p>You can check this against our example: with $q_0 = q_2 = 0$, the middle column is $[-(l_1 + l_2)\sin(q_1),\ (l_1 + l_2)\cos(q_1),\ 1]^T$. Multiplied by $\dot{q}_1$, that's exactly the velocity we derived by hand, plus the fact that the end-effector rotates as fast as the joint.</p>
+    <p>So given the velocity of each joint, we can immediately compute the linear and angular velocity of the end-effector. But that's not the only thing the robot Jacobian is good for, as we'll see in the next post.</p>
+  </div>
+
+  <nav class="pager" id="pager" aria-label="Series navigation"></nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+<script type="module">
+  import { renderPager } from "../../assets/js/posts.js";
+  renderPager(document.getElementById("pager"), "jacobian");
+</script>
+</body>
+</html>

@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Running Newton physics on a Mac's GPU — Annika Wollschläger</title>
+  <meta name="description" content="Newton physics only ran fast on NVIDIA GPUs. warp-on-metal runs it on Apple's GPU, where a Unitree G1 humanoid simulates 44 times faster than on the CPU, at about half the speed of an NVIDIA L4.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">Writing</a><span>·</span><span>November 2026</span></p>
+    <h1 class="article__title">Running Newton physics on a Mac's GPU</h1>
+    <p class="article__dek">Newton only ran on NVIDIA GPUs, or on a single CPU core. Here's how we brought it to Apple's GPU, and what it took to make it fast.</p>
+  </header>
+
+  <div class="prose">
+    <p>Teaching a robot to walk with reinforcement learning takes a lot of simulation. A robot sees hundreds of millions of simulated steps before it walks well, so the speed of the simulator decides whether a training run takes hours or weeks. Newton, a physics engine for robot learning, runs fast on NVIDIA GPUs, but on a Mac it falls back to a single CPU core. So we wrote <a href="https://github.com/woll-an/warp-on-metal">warp-on-metal</a>, a backend that runs Newton on Apple's GPU instead. On a Mac mini's M5 Pro, a Unitree G1 humanoid now simulates 44 times faster than on its CPU, at up to 43,500 samples per second, and gets to about half the speed of an NVIDIA L4. This post is about how it works, and what it took to make it fast.</p>
+
+    <h2>Physics that needs CUDA</h2>
+    <p><a href="https://github.com/newton-physics/newton">Newton</a> and its <a href="https://github.com/google-deepmind/mujoco_warp">MuJoCo Warp</a> solver are built on NVIDIA's <a href="https://github.com/NVIDIA/warp">Warp</a>, which compiles Python kernels for CUDA GPUs or for the CPU. A kernel is a small function that the GPU runs on thousands of threads at once, for example one thread per robot. A Mac has no CUDA, so there Warp runs a kernel's threads one after the other, on one CPU core.</p>
+
+    <h2>Translating Warp's kernels to Metal</h2>
+    <p>Warp turns each Python kernel into C++ source code, then compiles it for CUDA or for the CPU. Apple's GPU runs kernels written in the Metal Shading Language, which happens to be based on C++ too. So instead of writing a new compiler, we added a backend that takes the C++ that Warp generates and rewrites it into Metal, plus a small prelude for Warp's built-in functions.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 234" role="img" aria-label="Newton's Python kernels become C++ that Warp generates. From there, Warp already compiles them for NVIDIA GPUs with CUDA or for one CPU core. The new path rewrites the same C++ into Metal, with a prelude for Warp's built-in functions, and runs it on Apple's GPU.">
+        <rect x="10" y="92" width="140" height="50" rx="6" class="f-paper s s-thin"/>
+        <text x="80.0" y="112.5" text-anchor="middle" class="t">Python kernel</text>
+        <text x="80.0" y="129.5" text-anchor="middle" class="t">in Newton</text>
+        <line x1="150" y1="117" x2="177.0" y2="117.0" class="s s-thin "/>
+        <polygon points="186,117 177.0,112.5 177.0,121.5" class="f-ink"/>
+        <rect x="186" y="92" width="140" height="50" rx="6" class="f-paper s s-thin"/>
+        <text x="256.0" y="112.5" text-anchor="middle" class="t">C++ that Warp</text>
+        <text x="256.0" y="129.5" text-anchor="middle" class="t">generates</text>
+        <rect x="386" y="10" width="244" height="50" rx="6" class="f-paper s s-thin"/>
+        <text x="508.0" y="39.0" text-anchor="middle" class="t">CUDA compiler → NVIDIA GPU</text>
+        <line x1="326" y1="117" x2="380.7" y2="42.3" class="s s-thin "/>
+        <polygon points="386,35 377.1,39.6 384.3,44.9" class="f-ink"/>
+        <rect x="386" y="92" width="244" height="50" rx="6" class="f-paper s s-thin"/>
+        <text x="508.0" y="121.0" text-anchor="middle" class="t">CPU compiler → one CPU core</text>
+        <line x1="326" y1="117" x2="377.0" y2="117.0" class="s s-thin "/>
+        <polygon points="386,117 377.0,112.5 377.0,121.5" class="f-ink"/>
+        <rect x="386" y="174" width="244" height="50" rx="6" class="f-paper s s-acc"/>
+        <text x="508.0" y="194.5" text-anchor="middle" class="t t-acc">rewrite to Metal + prelude</text>
+        <text x="508.0" y="211.5" text-anchor="middle" class="t t-acc">→ Apple GPU</text>
+        <line x1="326" y1="117" x2="380.7" y2="191.7" class="s s-thin s-acc"/>
+        <polygon points="386,199 384.3,189.1 377.1,194.4" class="f-acc"/>
+      </svg>
+      <figcaption>Warp already compiled its C++ for NVIDIA GPUs and the CPU. The backend adds a third path.</figcaption>
+    </figure>
+    <p>Most of the work was in the gaps between the two:</p>
+    <ul>
+      <li><strong>No CUDA graphs.</strong> On CUDA, Newton records a whole simulation step once and then replays it. The backend does the same with Metal command buffers: it records a step's kernel launches once and replays them from C, instead of launching hundreds of kernels from Python.</li>
+    </ul>
+    <figure class="illo">
+      <svg viewBox="0 0 640 215" role="img" aria-label="Without recording, Python launches about 1,200 kernels one by one in every step. With recording, Python records a step once into Metal command buffers, and every later step replays that recording from C on Apple's GPU.">
+        <text x="20" y="20" class="t">every step, without recording</text>
+        <rect x="20" y="34" width="110" height="44" rx="6" class="f-paper s s-thin"/>
+        <text x="75.0" y="60.0" text-anchor="middle" class="t">Python</text>
+        <rect x="510" y="34" width="110" height="44" rx="6" class="f-paper s s-thin"/>
+        <text x="565.0" y="60.0" text-anchor="middle" class="t">Apple GPU</text>
+        <line x1="130" y1="42.0" x2="502.0" y2="42.0" class="s s-thin s-mute"/>
+        <polygon points="510.0,42.0 502.0,38.0 502.0,46.0" class="f-mute"/>
+        <line x1="130" y1="46.5" x2="502.0" y2="46.5" class="s s-thin s-mute"/>
+        <polygon points="510.0,46.5 502.0,42.5 502.0,50.5" class="f-mute"/>
+        <line x1="130" y1="51.0" x2="502.0" y2="51.0" class="s s-thin s-mute"/>
+        <polygon points="510.0,51.0 502.0,47.0 502.0,55.0" class="f-mute"/>
+        <line x1="130" y1="55.5" x2="502.0" y2="55.5" class="s s-thin s-mute"/>
+        <polygon points="510.0,55.5 502.0,51.5 502.0,59.5" class="f-mute"/>
+        <line x1="130" y1="60.0" x2="502.0" y2="60.0" class="s s-thin s-mute"/>
+        <polygon points="510.0,60.0 502.0,56.0 502.0,64.0" class="f-mute"/>
+        <line x1="130" y1="64.5" x2="502.0" y2="64.5" class="s s-thin s-mute"/>
+        <polygon points="510.0,64.5 502.0,60.5 502.0,68.5" class="f-mute"/>
+        <line x1="130" y1="69.0" x2="502.0" y2="69.0" class="s s-thin s-mute"/>
+        <polygon points="510.0,69.0 502.0,65.0 502.0,73.0" class="f-mute"/>
+        <text x="320" y="96" text-anchor="middle" class="t">~1,200 launches, one by one</text>
+        <text x="20" y="140" class="t">record once, replay every step</text>
+        <rect x="20" y="154" width="110" height="44" rx="6" class="f-paper s s-thin"/>
+        <text x="75.0" y="180.0" text-anchor="middle" class="t">Python</text>
+        <line x1="130" y1="176" x2="232.0" y2="176.0" class="s s-thin "/>
+        <polygon points="240.0,176.0 232.0,172.0 232.0,180.0" class="f-ink"/>
+        <text x="185" y="168" text-anchor="middle" class="t" style="font-size:11px">once</text>
+        <rect x="248" y="150" width="130" height="38" rx="4" class="f-paper s s-thin"/>
+        <rect x="253" y="155" width="130" height="38" rx="4" class="f-paper s s-thin"/>
+        <rect x="258" y="160" width="130" height="38" rx="4" class="f-paper s s-thin"/>
+        <rect x="263" y="165" width="130" height="38" rx="4" class="f-paper s s-thin"/>
+        <rect x="268" y="170" width="130" height="38" rx="4" class="f-paper s s-thin"/>
+        <text x="335" y="183" text-anchor="middle" class="t">recorded step</text>
+        <line x1="400" y1="176" x2="502.0" y2="176.0" class="s s-thin s-acc"/>
+        <polygon points="510.0,176.0 502.0,172.0 502.0,180.0" class="f-acc"/>
+        <text x="455" y="168" text-anchor="middle" class="t t-acc" style="font-size:11px">replayed from C</text>
+        <rect x="510" y="154" width="110" height="44" rx="6" class="f-paper s s-thin"/>
+        <text x="565.0" y="180.0" text-anchor="middle" class="t">Apple GPU</text>
+      </svg>
+      <figcaption>Recording a step once saves Python from launching every kernel again.</figcaption>
+    </figure>
+    <ul>
+      <li><strong>Memory.</strong> On Apple silicon, the CPU and the GPU share the same memory. So Warp's CPU memory becomes one Metal buffer that both can use, and a Warp array is a CPU array and a GPU array at the same time. NumPy and PyTorch views of it keep working.</li>
+      <li><strong>Built-in functions that Metal lacks or does differently.</strong> One example is Warp's tile operations, small blocks of a matrix that a group of threads works on together. The prelude first implemented them the simple way, in device memory.</li>
+      <li><strong>Fallbacks.</strong> A launch that Metal can't run, such as a backward pass for gradients, runs on the CPU instead, on the same memory.</li>
+    </ul>
+    <p>Nothing in Newton or MuJoCo Warp had to change: the same Python code runs the same kernels, just on a different GPU.</p>
+
+    <h2>Making it fast</h2>
+    <p>The first working version was already much faster than the CPU. But an NVIDIA GPU with CUDA was still a lot faster, and we wanted to know how close a Mac could get. So we let an autoresearch loop look for speedups: small experiments, one change per commit, each measured against the best version so far, kept if it won and reset if it didn't.</p>
+    <p>A loop like this only works if it can't fool itself. Three rules kept the results honest:</p>
+    <ul>
+      <li><strong>A quiet machine.</strong> Nothing else ran on the Mac mini, and every run waited until the GPU had been idle for 30 seconds. Measured against itself, the same code then varied by only 0.1%. Each change ran against the current best in two rounds, with the order reversed in the second, and was kept only if it was more than 0.5% faster, a few times the noise.</li>
+      <li><strong>The same physics.</strong> Every change had to pass the tests, and the G1 had to agree with the CPU, so that a speedup could never come from computing something else.</li>
+      <li><strong>The profiler only points.</strong> Profiling puts each kernel launch into its own command buffer, which adds about 10 microseconds to each. That made small kernels look expensive, even though they're cheap inside a replayed step. So the profile only showed where to look; the A/B runs decided.</li>
+    </ul>
+    <p>Most of the speedup came from six kinds of change, and none of them changes the physics. They came from two studies, one on a Go2 walking task and one on the G1 in the repository's example script; the numbers say where each was measured.</p>
+    <ol>
+      <li><strong>Most contacts were wasted work</strong> (Go2 walking task: +23%). When two bodies come close, the simulation tracks a contact between them. Newton keeps every pair within 10 cm, so the solver already has a contact when two bodies meet, and a fast foot doesn't sink into the ground before the next check. But in each iteration, the solver only needs the friction of the contacts that are actually pushing: about 4,000 of 86,000 in the Go2 walking task. MuJoCo Warp's kernel already ignored the others, but it still checked all of them, one thread each, in every iteration. Now it first lists the pushing contacts and works only on those. The result is the same.</li>
+    </ol>
+    <figure class="illo">
+      <svg viewBox="0 0 640 260" role="img" aria-label="Two robot feet above the ground. A dashed line 10 centimeters above the ground marks the margin inside which Newton tracks contacts. One foot stands on the ground and pushes: the solver computes its contact's friction. The other foot is lifted but still inside the margin: its contact is tracked, but its friction is now skipped.">
+        <line x1="40" y1="200" x2="580" y2="200" class="s"/>
+        <line x1="50" y1="202" x2="40" y2="214" class="s s-thin s-mute"/>
+        <line x1="68" y1="202" x2="58" y2="214" class="s s-thin s-mute"/>
+        <line x1="86" y1="202" x2="76" y2="214" class="s s-thin s-mute"/>
+        <line x1="104" y1="202" x2="94" y2="214" class="s s-thin s-mute"/>
+        <line x1="122" y1="202" x2="112" y2="214" class="s s-thin s-mute"/>
+        <line x1="140" y1="202" x2="130" y2="214" class="s s-thin s-mute"/>
+        <line x1="158" y1="202" x2="148" y2="214" class="s s-thin s-mute"/>
+        <line x1="176" y1="202" x2="166" y2="214" class="s s-thin s-mute"/>
+        <line x1="194" y1="202" x2="184" y2="214" class="s s-thin s-mute"/>
+        <line x1="212" y1="202" x2="202" y2="214" class="s s-thin s-mute"/>
+        <line x1="230" y1="202" x2="220" y2="214" class="s s-thin s-mute"/>
+        <line x1="248" y1="202" x2="238" y2="214" class="s s-thin s-mute"/>
+        <line x1="266" y1="202" x2="256" y2="214" class="s s-thin s-mute"/>
+        <line x1="284" y1="202" x2="274" y2="214" class="s s-thin s-mute"/>
+        <line x1="302" y1="202" x2="292" y2="214" class="s s-thin s-mute"/>
+        <line x1="320" y1="202" x2="310" y2="214" class="s s-thin s-mute"/>
+        <line x1="338" y1="202" x2="328" y2="214" class="s s-thin s-mute"/>
+        <line x1="356" y1="202" x2="346" y2="214" class="s s-thin s-mute"/>
+        <line x1="374" y1="202" x2="364" y2="214" class="s s-thin s-mute"/>
+        <line x1="392" y1="202" x2="382" y2="214" class="s s-thin s-mute"/>
+        <line x1="410" y1="202" x2="400" y2="214" class="s s-thin s-mute"/>
+        <line x1="428" y1="202" x2="418" y2="214" class="s s-thin s-mute"/>
+        <line x1="446" y1="202" x2="436" y2="214" class="s s-thin s-mute"/>
+        <line x1="464" y1="202" x2="454" y2="214" class="s s-thin s-mute"/>
+        <line x1="482" y1="202" x2="472" y2="214" class="s s-thin s-mute"/>
+        <line x1="500" y1="202" x2="490" y2="214" class="s s-thin s-mute"/>
+        <line x1="518" y1="202" x2="508" y2="214" class="s s-thin s-mute"/>
+        <line x1="536" y1="202" x2="526" y2="214" class="s s-thin s-mute"/>
+        <line x1="554" y1="202" x2="544" y2="214" class="s s-thin s-mute"/>
+        <line x1="572" y1="202" x2="562" y2="214" class="s s-thin s-mute"/>
+        <line x1="590" y1="202" x2="580" y2="214" class="s s-thin s-mute"/>
+        <line x1="40" y1="140" x2="580" y2="140" class="s s-thin s-mute dash"/>
+        <line x1="580" y1="144" x2="580" y2="196" class="s s-thin s-mute"/>
+        <polygon points="580,140 576,148 584,148" class="f-mute"/><polygon points="580,200 576,192 584,192" class="f-mute"/>
+        <text x="590" y="174" class="t">10 cm</text>
+        <text x="48" y="114" class="t">Newton tracks every</text>
+        <text x="48" y="131" class="t">pair closer than this</text>
+        <line x1="282" y1="40" x2="260" y2="182" class="s s-mute" style="stroke-width:14"/>
+        <circle cx="260" cy="189" r="11" class="f-ink"/>
+        <circle cx="260" cy="200" r="5" class="f-acc"/>
+        <text x="260" y="230" text-anchor="middle" class="t t-acc">pushing:</text>
+        <text x="260" y="247" text-anchor="middle" class="t t-acc">its friction is computed</text>
+        <line x1="474" y1="40" x2="500" y2="156" class="s s-mute" style="stroke-width:14"/>
+        <circle cx="502" cy="164" r="11" class="f-ink"/>
+        <line x1="502" y1="178" x2="502" y2="196" class="s s-thin s-mute dash"/>
+        <circle cx="502" cy="200" r="5" class="f-bg s s-mute"/>
+        <text x="502" y="230" text-anchor="middle" class="t">close, not pushing:</text>
+        <text x="502" y="247" text-anchor="middle" class="t">tracked, friction skipped</text>
+      </svg>
+      <figcaption>Every contact inside the margin is tracked; only pushing ones need their friction computed.</figcaption>
+    </figure>
+    <ol start="2">
+      <li><strong>Threads that agree</strong> (Go2 walking task: +15%). A GPU runs threads in groups of 32 that execute in lockstep. When threads in a group take different branches of an <code>if</code>, the group runs both branches one after the other, and part of the threads wait each time. Collision checks branch on the shape types of a pair: a box against a cylinder needs different math than a sphere against a plane. Sorting the candidate pairs by shape type before the check keeps each group on one path.</li>
+    </ol>
+    <figure class="illo">
+      <svg viewBox="0 0 640 205" role="img" aria-label="Rows of 16 threads drawn as squares. Unsorted, one group mixes box checks and sphere checks, so it needs two passes, and in each pass the threads of the other kind sit idle. Sorted by shape type, one group holds only box checks and another only sphere checks, so every thread works in a single pass.">
+        <text x="40" y="22" class="t">Unsorted: one group runs both branches</text>
+        <rect x="40" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="67" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="92" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="118" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="145" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="170" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="197" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="223" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="248" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="275" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="300" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="326" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="353" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="379" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="404" y="34" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="431" y="35" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <text x="466" y="50" class="t">pass 1: box checks</text>
+        <rect x="41" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="66" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="93" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="119" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="144" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="171" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="196" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="222" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="249" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="274" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="301" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="327" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="352" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="378" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="405" y="65" width="20" height="20" rx="3" class="s s-thin s-mute"/>
+        <rect x="430" y="64" width="22" height="22" rx="3" class="f-gold"/>
+        <text x="466" y="80" class="t">pass 2: sphere checks</text>
+        <text x="40" y="130" class="t">Sorted by shape type: each group takes one path</text>
+        <rect x="40" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="66" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="92" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="118" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="144" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="170" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="196" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="222" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="248" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="274" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="300" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="326" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="352" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="378" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="404" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <rect x="430" y="142" width="22" height="22" rx="3" class="f-teal"/>
+        <text x="466" y="158" class="t">group 1: boxes</text>
+        <rect x="40" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="66" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="92" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="118" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="144" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="170" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="196" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="222" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="248" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="274" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="300" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="326" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="352" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="378" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="404" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <rect x="430" y="172" width="22" height="22" rx="3" class="f-gold"/>
+        <text x="466" y="188" class="t">group 2: spheres</text>
+      </svg>
+      <figcaption>Each square is a thread: drawn with 16 per group instead of 32.</figcaption>
+    </figure>
+    <ol start="3">
+      <li><strong>A hidden 64-bit division</strong> (Go2 walking task: +7%). Many kernels run over a grid, for example one thread for each joint of each robot. Each thread gets a single number, and it has to work out its robot and its joint from it by division: with 18 joints, thread 40 belongs to robot 40 ÷ 18 = 2, joint 4, the remainder. Warp did this division with 64-bit integers. Apple's GPU has no instruction for that, so the compiler replaces each one with a long sequence of 32-bit steps, a bit like long division by hand, in every thread of every such kernel. The numbers are far too small to need 64 bits, so 32-bit division gives the same answer. With it, an empty two-dimensional launch went from 151 to 57 microseconds, and every kernel that runs over a grid got faster.</li>
+      <li><strong>Each robot's solver in registers</strong> (Go2 walking task: +5%, +12% and +8%; G1: +24% over four experiments). The solver factors and assembles small matrices for each robot, with one row and column per degree of freedom. These lived in slow device memory. Now 32 threads handle one robot. Each holds one row of the matrix in registers, the fastest memory there is, and trades values with its neighbors through SIMD shuffles. That works for robots with up to 32 degrees of freedom. The G1 has 35, so MuJoCo Warp takes a different path for it, a blocked factorization in tiles. There, 32 threads now share one robot as well, with each thread holding two rows. Four experiments on the G1 got there: the factorization by a group of 32 threads, then the same for the robot's mass matrix, then loading each thread's rows before factoring, and finally multiplying by the inverse square root of the diagonal instead of dividing by it. Together, they took the G1 from 18,903 to 23,454 samples per second.</li>
+    </ol>
+    <figure class="illo">
+      <svg viewBox="0 0 640 262" role="img" aria-label="Each robot's matrix drawn as one bar per row. The Go2 has 18 rows: threads 0 to 17 each hold one row, and threads 18 to 31 of the group of 32 are idle. The G1 has 35 rows: row i goes to thread i, and the last three rows, 32 to 34, go to threads 0 to 2 as their second row.">
+        <text x="40" y="20" class="t-serif">Go2: 18 rows</text>
+        <text x="40" y="38" class="t">one row per thread</text>
+        <rect x="40" y="52" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="57" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="62" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="67" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="72" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="77" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="82" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="87" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="92" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="97" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="102" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="107" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="112" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="117" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="122" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="127" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="132" width="90" height="4" class="f-teal"/>
+        <rect x="40" y="137" width="90" height="4" class="f-teal"/>
+        <text x="40" y="160" class="t" style="font-size:12px">threads 0–17 busy,</text><text x="40" y="176" class="t" style="font-size:12px">18–31 idle</text>
+        <text x="300" y="20" class="t-serif">G1: 35 rows</text>
+        <text x="300" y="38" class="t">row i to thread i, rows 32–34 to threads 0–2</text>
+        <rect x="300" y="52" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="57" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="62" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="67" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="72" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="77" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="82" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="87" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="92" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="97" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="102" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="107" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="112" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="117" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="122" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="127" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="132" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="137" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="142" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="147" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="152" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="157" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="162" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="167" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="172" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="177" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="182" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="187" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="192" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="197" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="202" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="207" width="175" height="4" class="f-teal"/>
+        <rect x="300" y="212" width="175" height="4" class="f-gold"/>
+        <rect x="300" y="217" width="175" height="4" class="f-gold"/>
+        <rect x="300" y="222" width="175" height="4" class="f-gold"/>
+        <rect x="300" y="240" width="12" height="10" class="f-teal"/><text x="318" y="249" class="t" style="font-size:12px">a thread's first row</text>
+        <rect x="470" y="240" width="12" height="10" class="f-gold"/><text x="488" y="249" class="t" style="font-size:12px">its second row</text>
+        <text x="482" y="58" class="t" style="font-size:11px">← thread 0</text>
+        <text x="482" y="213" class="t" style="font-size:11px">← thread 0 again</text>
+      </svg>
+      <figcaption>The rows of each robot's matrix, spread over a group of 32 threads.</figcaption>
+    </figure>
+    <ol start="5">
+      <li><strong>Threads with nothing to do</strong> (G1: +7.2%). MuJoCo Warp's constraint kernels launch one thread for every row a robot might need: 512 per G1, so 524,288 threads for 1,024 robots. But most of these rows stay empty: after 20 steps, half of the G1s used none of their 512 rows, and none used more than 24. Even a thread that only returns takes time. Now a launch has at most 65,536 threads, and each one walks over 8 rows. That cut the G1's GPU time per step from 28.1 to 25.7 ms.</li>
+    </ol>
+    <figure class="illo">
+      <svg viewBox="0 0 640 216" role="img" aria-label="A strip of 64 constraint rows of one robot, only a few of them in use. Before: every row gets its own thread, 524,288 threads for 1,024 G1s. After: each thread covers 8 rows, 65,536 threads for 1,024 G1s.">
+        <text x="60" y="26" class="t">before: one thread per row, 524,288 for 1,024 G1s</text>
+        <rect x="60" y="50" width="7" height="22" class="f-teal"/>
+        <rect x="68" y="50" width="7" height="22" class="f-teal"/>
+        <rect x="76" y="50" width="7" height="22" class="f-teal"/>
+        <rect x="84" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="92" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="100" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="108" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="116" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="124" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="132" y="50" width="7" height="22" class="f-teal"/>
+        <rect x="140" y="50" width="7" height="22" class="f-teal"/>
+        <rect x="148" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="156" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="164" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="172" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="180" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="188" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="196" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="204" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="212" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="220" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="228" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="236" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="244" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="252" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="260" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="268" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="276" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="284" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="292" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="300" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="308" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="316" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="324" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="332" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="340" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="348" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="356" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="364" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="372" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="380" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="388" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="396" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="404" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="412" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="420" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="428" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="436" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="444" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="452" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="460" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="468" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="476" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="484" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="492" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="500" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="508" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="516" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="524" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="532" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="540" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="548" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="556" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="564" y="50" width="7" height="22" class="s s-thin s-mute"/>
+        <line x1="63.5" y1="76" x2="63.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="71.5" y1="76" x2="71.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="79.5" y1="76" x2="79.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="87.5" y1="76" x2="87.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="95.5" y1="76" x2="95.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="103.5" y1="76" x2="103.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="111.5" y1="76" x2="111.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="119.5" y1="76" x2="119.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="127.5" y1="76" x2="127.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="135.5" y1="76" x2="135.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="143.5" y1="76" x2="143.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="151.5" y1="76" x2="151.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="159.5" y1="76" x2="159.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="167.5" y1="76" x2="167.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="175.5" y1="76" x2="175.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="183.5" y1="76" x2="183.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="191.5" y1="76" x2="191.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="199.5" y1="76" x2="199.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="207.5" y1="76" x2="207.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="215.5" y1="76" x2="215.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="223.5" y1="76" x2="223.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="231.5" y1="76" x2="231.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="239.5" y1="76" x2="239.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="247.5" y1="76" x2="247.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="255.5" y1="76" x2="255.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="263.5" y1="76" x2="263.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="271.5" y1="76" x2="271.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="279.5" y1="76" x2="279.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="287.5" y1="76" x2="287.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="295.5" y1="76" x2="295.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="303.5" y1="76" x2="303.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="311.5" y1="76" x2="311.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="319.5" y1="76" x2="319.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="327.5" y1="76" x2="327.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="335.5" y1="76" x2="335.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="343.5" y1="76" x2="343.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="351.5" y1="76" x2="351.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="359.5" y1="76" x2="359.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="367.5" y1="76" x2="367.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="375.5" y1="76" x2="375.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="383.5" y1="76" x2="383.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="391.5" y1="76" x2="391.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="399.5" y1="76" x2="399.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="407.5" y1="76" x2="407.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="415.5" y1="76" x2="415.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="423.5" y1="76" x2="423.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="431.5" y1="76" x2="431.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="439.5" y1="76" x2="439.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="447.5" y1="76" x2="447.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="455.5" y1="76" x2="455.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="463.5" y1="76" x2="463.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="471.5" y1="76" x2="471.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="479.5" y1="76" x2="479.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="487.5" y1="76" x2="487.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="495.5" y1="76" x2="495.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="503.5" y1="76" x2="503.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="511.5" y1="76" x2="511.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="519.5" y1="76" x2="519.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="527.5" y1="76" x2="527.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="535.5" y1="76" x2="535.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="543.5" y1="76" x2="543.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="551.5" y1="76" x2="551.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="559.5" y1="76" x2="559.5" y2="84" class="s s-thin s-acc"/>
+        <line x1="567.5" y1="76" x2="567.5" y2="84" class="s s-thin s-acc"/>
+        <text x="60" y="116" class="t">after: one thread per 8 rows, 65,536 for 1,024 G1s</text>
+        <rect x="60" y="140" width="7" height="22" class="f-teal"/>
+        <rect x="68" y="140" width="7" height="22" class="f-teal"/>
+        <rect x="76" y="140" width="7" height="22" class="f-teal"/>
+        <rect x="84" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="92" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="100" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="108" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="116" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="124" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="132" y="140" width="7" height="22" class="f-teal"/>
+        <rect x="140" y="140" width="7" height="22" class="f-teal"/>
+        <rect x="148" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="156" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="164" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="172" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="180" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="188" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="196" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="204" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="212" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="220" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="228" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="236" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="244" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="252" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="260" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="268" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="276" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="284" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="292" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="300" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="308" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="316" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="324" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="332" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="340" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="348" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="356" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="364" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="372" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="380" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="388" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="396" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="404" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="412" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="420" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="428" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="436" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="444" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="452" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="460" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="468" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="476" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="484" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="492" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="500" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="508" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="516" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="524" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="532" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="540" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="548" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="556" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <rect x="564" y="140" width="7" height="22" class="s s-thin s-mute"/>
+        <path d="M60 168 L60 175 L123 175 L123 168" class="s s-thin s-acc"/>
+        <path d="M124 168 L124 175 L187 175 L187 168" class="s s-thin s-acc"/>
+        <path d="M188 168 L188 175 L251 175 L251 168" class="s s-thin s-acc"/>
+        <path d="M252 168 L252 175 L315 175 L315 168" class="s s-thin s-acc"/>
+        <path d="M316 168 L316 175 L379 175 L379 168" class="s s-thin s-acc"/>
+        <path d="M380 168 L380 175 L443 175 L443 168" class="s s-thin s-acc"/>
+        <path d="M444 168 L444 175 L507 175 L507 168" class="s s-thin s-acc"/>
+        <path d="M508 168 L508 175 L571 175 L571 168" class="s s-thin s-acc"/>
+        <rect x="60" y="196" width="12" height="12" class="f-teal"/><text x="78" y="206" class="t" style="font-size:12px">row in use</text>
+        <rect x="190" y="196" width="12" height="12" class="s s-thin s-mute"/><text x="208" y="206" class="t" style="font-size:12px">empty row</text>
+        <path d="M320 198 L320 204 L334 204 L334 198" class="s s-thin s-acc"/><text x="342" y="206" class="t" style="font-size:12px">one thread</text>
+      </svg>
+      <figcaption>A robot's constraint rows, drawn 64 of 512: most of them stay empty.</figcaption>
+    </figure>
+    <ol start="6">
+      <li><strong>Fewer launches, fewer waits</strong> (G1: +4.6% and +0.8%). One control step of the G1 runs about 1,200 kernel launches. Before every one of them, the backend reset a block of scratch memory, even though only 54 launches per step use it. Resetting it only for those made the G1 4.6% faster. The solver's loop also checked back with the CPU after every iteration, to see whether it had converged. Now it runs ahead as many iterations as it needed last time, which halved the waits per step.</li>
+    </ol>
+    <figure class="illo">
+      <svg viewBox="0 0 640 212" role="img" aria-label="A row of kernel launches in one control step. Before: a scratch reset runs before every launch. After: a reset runs only before the few launches that use scratch memory, so the same launches finish earlier. In a G1 step that is 54 resets instead of 1,232.">
+        <text x="40" y="30" class="t">before: a reset before every launch</text>
+        <rect x="40" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="48" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="69" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="77" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="98" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="106" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="127" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="135" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="156" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="164" y="40" width="18" height="26" rx="2" class="f-teal"/>
+        <rect x="185" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="193" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="214" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="222" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="243" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="251" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="272" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="280" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="301" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="309" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="330" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="338" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="359" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="367" y="40" width="18" height="26" rx="2" class="f-teal"/>
+        <rect x="388" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="396" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="417" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="425" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="446" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="454" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="475" y="40" width="6" height="26" class="f-acc"/>
+        <rect x="483" y="40" width="18" height="26" rx="2" class="f-mute"/>
+        <text x="512" y="58" class="t">1,232 resets</text>
+        <text x="40" y="105" class="t">after: only before launches that use scratch memory</text>
+        <rect x="40" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="61" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="82" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="103" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="124" y="115" width="6" height="26" class="f-acc"/>
+        <rect x="132" y="115" width="18" height="26" rx="2" class="f-teal"/>
+        <rect x="153" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="174" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="195" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="216" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="237" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="258" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="279" y="115" width="6" height="26" class="f-acc"/>
+        <rect x="287" y="115" width="18" height="26" rx="2" class="f-teal"/>
+        <rect x="308" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="329" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="350" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <rect x="371" y="115" width="18" height="26" rx="2" class="f-mute"/>
+        <text x="400" y="133" class="t">54 resets</text>
+        <line x1="396" y1="150" x2="500" y2="150" class="s s-thin s-mute dash"/>
+        <text x="448.0" y="168" text-anchor="middle" class="t t-acc">time saved</text>
+        <rect x="40" y="190" width="12" height="12" class="f-mute"/><text x="58" y="200" class="t" style="font-size:12px">kernel launch</text>
+        <rect x="170" y="190" width="12" height="12" class="f-teal"/><text x="188" y="200" class="t" style="font-size:12px">uses scratch memory</text>
+        <rect x="350" y="190" width="6" height="12" class="f-acc"/><text x="364" y="200" class="t" style="font-size:12px">scratch reset</text>
+      </svg>
+      <figcaption>A few launches of one step, before and after; a G1 step has about 1,200.</figcaption>
+    </figure>
+
+    <h2>A loop that never ended</h2>
+    <p>Halfway through the G1 study, a test of the G1 with MuJoCo Warp's own collision detection started to hang in about one run out of four. A thread got stuck in a loop that walks over a mesh's vertices. On the CPU, the same loop always ends. The backend limits how often a loop may run, so instead of freezing the Mac, the kernel stopped and told us which loop it was.</p>
+    <p>We captured the stuck thread's data. One of the arrays it reads had lost its stride, the step from one element to the next, which had become zero. So every read returned the first element, and the marker that ends the loop never came. The array was part of a large struct, about half a kilobyte, that the kernel passes by value into a function, and Apple's Metal compiler lost the field on the way, depending on the data and on the generated code.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 220" role="img" aria-label="An array of vertex indices ending in the marker minus one, drawn twice. With the correct stride of 4 bytes, each read steps to the next element until it reaches minus one and the loop ends. With a stride of 0, every read returns element 0, so the loop never reaches minus one.">
+        <text x="20" y="64" class="t">stride 4 bytes</text><text x="20" y="81" class="t" style="font-size:11px">(correct)</text>
+        <rect x="200" y="50" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="227.0" y="72.0" text-anchor="middle" class="t">12</text>
+        <text x="227.0" y="100" text-anchor="middle" class="t" style="font-size:11px">[0]</text>
+        <rect x="260" y="50" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="287.0" y="72.0" text-anchor="middle" class="t">40</text>
+        <text x="287.0" y="100" text-anchor="middle" class="t" style="font-size:11px">[1]</text>
+        <rect x="320" y="50" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="347.0" y="72.0" text-anchor="middle" class="t">7</text>
+        <text x="347.0" y="100" text-anchor="middle" class="t" style="font-size:11px">[2]</text>
+        <rect x="380" y="50" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="407.0" y="72.0" text-anchor="middle" class="t">33</text>
+        <text x="407.0" y="100" text-anchor="middle" class="t" style="font-size:11px">[3]</text>
+        <rect x="440" y="50" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="467.0" y="72.0" text-anchor="middle" class="t">18</text>
+        <text x="467.0" y="100" text-anchor="middle" class="t" style="font-size:11px">[4]</text>
+        <rect x="500" y="50" width="54" height="34" rx="3" class="f-paper s s-acc"/>
+        <text x="527.0" y="72.0" text-anchor="middle" class="t t-acc">−1</text>
+        <text x="527.0" y="100" text-anchor="middle" class="t" style="font-size:11px">[5]</text>
+        <path d="M227 46 Q257.0 20 284 44" class="s s-thin"/>
+        <polygon points="284.0,44.0 282.1,35.3 275.9,40.3" class="f-ink"/>
+        <path d="M287 46 Q317.0 20 344 44" class="s s-thin"/>
+        <polygon points="344.0,44.0 342.1,35.3 335.9,40.3" class="f-ink"/>
+        <path d="M347 46 Q377.0 20 404 44" class="s s-thin"/>
+        <polygon points="404.0,44.0 402.1,35.3 395.9,40.3" class="f-ink"/>
+        <path d="M407 46 Q437.0 20 464 44" class="s s-thin"/>
+        <polygon points="464.0,44.0 462.1,35.3 455.9,40.3" class="f-ink"/>
+        <path d="M467 46 Q497.0 20 524 44" class="s s-thin"/>
+        <polygon points="524.0,44.0 522.1,35.3 515.9,40.3" class="f-ink"/>
+        <text x="564" y="72" class="t t-acc">loop ends</text>
+        <text x="20" y="174" class="t">stride 0</text><text x="20" y="191" class="t" style="font-size:11px">(after the miscompile)</text>
+        <rect x="200" y="160" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="227.0" y="182.0" text-anchor="middle" class="t">12</text>
+        <text x="227.0" y="210" text-anchor="middle" class="t" style="font-size:11px">[0]</text>
+        <rect x="260" y="160" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="287.0" y="182.0" text-anchor="middle" class="t">40</text>
+        <text x="287.0" y="210" text-anchor="middle" class="t" style="font-size:11px">[1]</text>
+        <rect x="320" y="160" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="347.0" y="182.0" text-anchor="middle" class="t">7</text>
+        <text x="347.0" y="210" text-anchor="middle" class="t" style="font-size:11px">[2]</text>
+        <rect x="380" y="160" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="407.0" y="182.0" text-anchor="middle" class="t">33</text>
+        <text x="407.0" y="210" text-anchor="middle" class="t" style="font-size:11px">[3]</text>
+        <rect x="440" y="160" width="54" height="34" rx="3" class="f-paper s s-thin"/>
+        <text x="467.0" y="182.0" text-anchor="middle" class="t">18</text>
+        <text x="467.0" y="210" text-anchor="middle" class="t" style="font-size:11px">[4]</text>
+        <rect x="500" y="160" width="54" height="34" rx="3" class="f-paper s s-acc"/>
+        <text x="527.0" y="182.0" text-anchor="middle" class="t t-acc">−1</text>
+        <text x="527.0" y="210" text-anchor="middle" class="t" style="font-size:11px">[5]</text>
+        <path d="M215 156 C197 116 257 116 239 154" class="s s-acc"/>
+        <polygon points="239.0,154.0 245.8,148.2 238.5,145.1" class="f-acc"/>
+        <text x="270" y="142" class="t t-acc">reads [0] again and again: never reaches −1</text>
+      </svg>
+      <figcaption>The stride decides which element a read returns.</figcaption>
+    </figure>
+    <p>Our translator now passes such structs by reference and copies them inside the function. The hang is gone: 10 of 10 runs pass, where 14 of 15 failed before. And because fewer large copies move around, the G1 got 18% faster too.</p>
+
+    <h2>Where it stands</h2>
+    <p>In the G1 study, with 1,024 robots, the G1 went from 17,924 to 32,789 samples per second, 83% faster, and from 29% to 53% of an L4. The two quadrupeds got faster along the way: the Go2 by 36% and the ANYmal C by 92%. Neither robot was measured on this benchmark before the Go2 study. If that study's gains carried over the same way, the G1 started at about 9,300 samples per second, 15% of an L4, the Go2 at about 35,000, 31%, and the ANYmal C at about 24,000, 17%.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 275" role="img" aria-label="Speed of the M5 Pro's GPU as a percentage of an NVIDIA L4 on the same robot, at 1,024 robots. The G1: estimated from about 15% before the Go2 study to 29% after it, then measured through the G1 study's kept experiments up to 53%, with the largest step at the compiler fix. The Go2: estimated from about 31% before the Go2 study to 60% after it, then measured during the G1 study up to 81%. The ANYmal C: estimated from about 17% to 32%, then measured up to 62%.">
+        <line x1="70" x2="560" y1="220.0" y2="220.0" class="s s-thin s-mute"/>
+        <text x="60" y="224.0" text-anchor="end" class="t">0%</text>
+        <line x1="70" x2="560" y1="175.0" y2="175.0" class="s s-thin s-mute dash"/>
+        <text x="60" y="179.0" text-anchor="end" class="t">25%</text>
+        <line x1="70" x2="560" y1="130.0" y2="130.0" class="s s-thin s-mute dash"/>
+        <text x="60" y="134.0" text-anchor="end" class="t">50%</text>
+        <line x1="70" x2="560" y1="85.0" y2="85.0" class="s s-thin s-mute dash"/>
+        <text x="60" y="89.0" text-anchor="end" class="t">75%</text>
+        <line x1="70" x2="560" y1="40.0" y2="40.0" class="s s-thin"/>
+        <text x="60" y="44.0" text-anchor="end" class="t">100%</text>
+        <text x="560" y="32.0" text-anchor="end" class="t">NVIDIA L4, same robot</text>
+        <path d="M70.0 193.1 L92.3 191.2 L114.5 186.9 L136.8 179.3 L159.1 177.2 L181.4 172.1 L203.6 168.3" class="s s-acc dash" style="stroke-width:2.5" opacity=".6"/>
+        <circle cx="70.0" cy="193.1" r="3.5" class="f-bg s s-acc" opacity=".8"/>
+        <circle cx="92.3" cy="191.2" r="3.5" class="f-bg s s-acc" opacity=".8"/>
+        <circle cx="114.5" cy="186.9" r="3.5" class="f-bg s s-acc" opacity=".8"/>
+        <circle cx="136.8" cy="179.3" r="3.5" class="f-bg s s-acc" opacity=".8"/>
+        <circle cx="159.1" cy="177.2" r="3.5" class="f-bg s s-acc" opacity=".8"/>
+        <circle cx="181.4" cy="172.1" r="3.5" class="f-bg s s-acc" opacity=".8"/>
+        <path d="M203.6 168.3 L225.9 165.5 L248.2 162.1 L270.5 158.7 L292.7 156.0 L315.0 152.3 L337.3 140.3 L359.5 140.3 L381.8 140.3 L404.1 134.4 L426.4 134.1 L448.6 133.4 L470.9 129.4 L493.2 128.3 L515.5 126.8 L537.7 125.8 L560.0 125.4" class="s s-acc" style="stroke-width:3"/>
+        <circle cx="203.6" cy="168.3" r="4" class="f-acc"/>
+        <circle cx="225.9" cy="165.5" r="4" class="f-acc"/>
+        <circle cx="248.2" cy="162.1" r="4" class="f-acc"/>
+        <circle cx="270.5" cy="158.7" r="4" class="f-acc"/>
+        <circle cx="292.7" cy="156.0" r="4" class="f-acc"/>
+        <circle cx="315.0" cy="152.3" r="4" class="f-acc"/>
+        <circle cx="337.3" cy="140.3" r="4" class="f-acc"/>
+        <circle cx="359.5" cy="140.3" r="4" class="f-acc"/>
+        <circle cx="381.8" cy="140.3" r="4" class="f-acc"/>
+        <circle cx="404.1" cy="134.4" r="4" class="f-acc"/>
+        <circle cx="426.4" cy="134.1" r="4" class="f-acc"/>
+        <circle cx="448.6" cy="133.4" r="4" class="f-acc"/>
+        <circle cx="470.9" cy="129.4" r="4" class="f-acc"/>
+        <circle cx="493.2" cy="128.3" r="4" class="f-acc"/>
+        <circle cx="515.5" cy="126.8" r="4" class="f-acc"/>
+        <circle cx="537.7" cy="125.8" r="4" class="f-acc"/>
+        <circle cx="560.0" cy="125.4" r="4" class="f-acc"/>
+        <path d="M70.0 164.0 L92.3 160.1 L114.5 151.1 L136.8 135.3 L159.1 131.1 L181.4 120.4 L203.6 112.4" class="s s-teal dash" style="stroke-width:2.5" opacity=".6"/>
+        <circle cx="70.0" cy="164.0" r="3.5" class="f-bg s s-teal" opacity=".8"/>
+        <circle cx="92.3" cy="160.1" r="3.5" class="f-bg s s-teal" opacity=".8"/>
+        <circle cx="114.5" cy="151.1" r="3.5" class="f-bg s s-teal" opacity=".8"/>
+        <circle cx="136.8" cy="135.3" r="3.5" class="f-bg s s-teal" opacity=".8"/>
+        <circle cx="159.1" cy="131.1" r="3.5" class="f-bg s s-teal" opacity=".8"/>
+        <circle cx="181.4" cy="120.4" r="3.5" class="f-bg s s-teal" opacity=".8"/>
+        <text x="70.0" y="148.0" class="t" style="fill:#2a9d8f;font-size:12px">~31%</text>
+        <path d="M70.0 190.0 L92.3 187.9 L114.5 183.1 L136.8 174.6 L159.1 172.3 L181.4 166.6 L203.6 162.3" class="s s-gold dash" style="stroke-width:2.5" opacity=".6"/>
+        <circle cx="70.0" cy="190.0" r="3.5" class="f-bg s s-gold" opacity=".8"/>
+        <circle cx="92.3" cy="187.9" r="3.5" class="f-bg s s-gold" opacity=".8"/>
+        <circle cx="114.5" cy="183.1" r="3.5" class="f-bg s s-gold" opacity=".8"/>
+        <circle cx="136.8" cy="174.6" r="3.5" class="f-bg s s-gold" opacity=".8"/>
+        <circle cx="159.1" cy="172.3" r="3.5" class="f-bg s s-gold" opacity=".8"/>
+        <circle cx="181.4" cy="166.6" r="3.5" class="f-bg s s-gold" opacity=".8"/>
+        <path d="M203.6 162.3 L315.0 156.2 L337.3 136.0 L359.5 133.8 L381.8 128.1 L404.1 123.5 L426.4 122.6 L448.6 119.5 L470.9 114.6 L493.2 114.1 L515.5 109.6 L537.7 109.2 L560.0 109.2" class="s s-gold" style="stroke-width:3"/>
+        <circle cx="203.6" cy="162.3" r="4" class="f-gold"/>
+        <circle cx="315.0" cy="156.2" r="4" class="f-gold"/>
+        <circle cx="337.3" cy="136.0" r="4" class="f-gold"/>
+        <circle cx="359.5" cy="133.8" r="4" class="f-gold"/>
+        <circle cx="381.8" cy="128.1" r="4" class="f-gold"/>
+        <circle cx="404.1" cy="123.5" r="4" class="f-gold"/>
+        <circle cx="426.4" cy="122.6" r="4" class="f-gold"/>
+        <circle cx="448.6" cy="119.5" r="4" class="f-gold"/>
+        <circle cx="470.9" cy="114.6" r="4" class="f-gold"/>
+        <circle cx="493.2" cy="114.1" r="4" class="f-gold"/>
+        <circle cx="515.5" cy="109.6" r="4" class="f-gold"/>
+        <circle cx="537.7" cy="109.2" r="4" class="f-gold"/>
+        <circle cx="560.0" cy="109.2" r="4" class="f-gold"/>
+        <text x="570.0" y="113.2" class="t" style="fill:#c99a2e">ANYmal 62%</text>
+        <path d="M203.6 112.4 L225.9 108.1 L337.3 97.6 L359.5 92.6 L381.8 87.5 L404.1 82.8 L448.6 81.9 L470.9 75.0 L515.5 73.9 L537.7 73.9 L560.0 73.7" class="s s-teal" style="stroke-width:3"/>
+        <circle cx="203.6" cy="112.4" r="4" class="f-teal"/>
+        <circle cx="225.9" cy="108.1" r="4" class="f-teal"/>
+        <circle cx="337.3" cy="97.6" r="4" class="f-teal"/>
+        <circle cx="359.5" cy="92.6" r="4" class="f-teal"/>
+        <circle cx="381.8" cy="87.5" r="4" class="f-teal"/>
+        <circle cx="404.1" cy="82.8" r="4" class="f-teal"/>
+        <circle cx="448.6" cy="81.9" r="4" class="f-teal"/>
+        <circle cx="470.9" cy="75.0" r="4" class="f-teal"/>
+        <circle cx="515.5" cy="73.9" r="4" class="f-teal"/>
+        <circle cx="537.7" cy="73.9" r="4" class="f-teal"/>
+        <circle cx="560.0" cy="73.7" r="4" class="f-teal"/>
+        <text x="225.9" y="238" text-anchor="middle" class="t" style="font-size:11px">1</text>
+        <text x="248.2" y="238" text-anchor="middle" class="t" style="font-size:11px">2</text>
+        <text x="270.5" y="238" text-anchor="middle" class="t" style="font-size:11px">3</text>
+        <text x="292.7" y="238" text-anchor="middle" class="t" style="font-size:11px">4</text>
+        <text x="315.0" y="238" text-anchor="middle" class="t" style="font-size:11px">5</text>
+        <text x="337.3" y="238" text-anchor="middle" class="t" style="font-size:11px">6</text>
+        <text x="359.5" y="238" text-anchor="middle" class="t" style="font-size:11px">7</text>
+        <text x="381.8" y="238" text-anchor="middle" class="t" style="font-size:11px">8</text>
+        <text x="404.1" y="238" text-anchor="middle" class="t" style="font-size:11px">9</text>
+        <text x="426.4" y="238" text-anchor="middle" class="t" style="font-size:11px">10</text>
+        <text x="448.6" y="238" text-anchor="middle" class="t" style="font-size:11px">11</text>
+        <text x="470.9" y="238" text-anchor="middle" class="t" style="font-size:11px">12</text>
+        <text x="493.2" y="238" text-anchor="middle" class="t" style="font-size:11px">14</text>
+        <text x="515.5" y="238" text-anchor="middle" class="t" style="font-size:11px">16</text>
+        <text x="537.7" y="238" text-anchor="middle" class="t" style="font-size:11px">18</text>
+        <text x="560.0" y="238" text-anchor="middle" class="t" style="font-size:11px">19</text>
+        <path d="M70.0 232 L70.0 238 L197.6 238 L197.6 232" class="s s-thin s-mute"/>
+        <text x="136.8" y="256" text-anchor="middle" class="t" style="font-size:12px">Go2 study, estimated</text>
+        <text x="393.0" y="258" text-anchor="middle" class="t" style="font-size:12px">G1 study, measured: kept experiments</text>
+        <text x="570.0" y="77.7" class="t" style="fill:#2a9d8f">Go2 81%</text>
+        <text x="570.0" y="129.4" class="t t-acc">G1 53%</text>
+        <text x="203.6" y="100.4" text-anchor="middle" class="t" style="fill:#2a9d8f;font-size:12px">Go2 60%</text>
+        <text x="209.6" y="190.3" class="t t-acc" style="font-size:12px">G1 29%</text>
+        <text x="70.0" y="215.1" class="t t-acc" style="font-size:12px">~15%</text>
+        <text x="337.3" y="160.3" text-anchor="start" class="t" style="font-size:12px">compiler fix</text>
+      </svg>
+      <figcaption>Speed as a share of an NVIDIA L4 on the same robot, 1,024 robots. Dashed: estimated from the Go2 study's gains.</figcaption>
+    </figure>
+    <p>The example script simulates Newton's model of the Unitree G1 in many worlds on flat ground, with random joint targets around its standing pose. It also simulates two quadrupeds with 18 degrees of freedom each: MuJoCo Menagerie's model of the Unitree Go2 and Newton's ANYmal C. The same script runs on the M5 Pro's CPU, its GPU, and an NVIDIA L4 with CUDA.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 720 285" role="img" aria-label="Samples per second of the M5 Pro's GPU and an NVIDIA L4 at 64, 256, 1,024 and 4,096 robots. G1: 6,740 against 10,299 (65%), 18,195 against 29,372 (62%), 32,789 against 62,388 (53%), 43,471 against 77,995 (56%). Go2: 14,600 against 22,620 (65%), 47,839 against 61,674 (78%), 91,487 against 112,552 (81%), 127,823 against 129,188 (99%). ANYmal C: 12,547 against 23,967 (52%), 43,889 against 71,418 (61%), 88,460 against 143,681 (62%), 125,802 against 176,137 (71%).">
+        <text x="60" y="22" class="t-serif">G1</text>
+        <text x="260" y="22" text-anchor="end" class="t">35 DoFs</text>
+        <line x1="60" x2="260" y1="230.0" y2="230.0" class="s s-thin s-mute"/>
+        <text x="50" y="234.0" text-anchor="end" class="t">0</text>
+        <line x1="60" x2="260" y1="180.0" y2="180.0" class="s s-thin s-mute dash"/>
+        <text x="50" y="184.0" text-anchor="end" class="t">50k</text>
+        <line x1="60" x2="260" y1="130.0" y2="130.0" class="s s-thin s-mute dash"/>
+        <text x="50" y="134.0" text-anchor="end" class="t">100k</text>
+        <line x1="60" x2="260" y1="80.0" y2="80.0" class="s s-thin s-mute dash"/>
+        <text x="50" y="84.0" text-anchor="end" class="t">150k</text>
+        <rect x="66.0" y="223.3" width="18" height="6.7" class="f-acc"><title>G1, M5 Pro GPU, 64 robots: 6,740 samples/s</title></rect>
+        <rect x="86.0" y="219.7" width="18" height="10.3" class="f-mute"><title>G1, NVIDIA L4, 64 robots: 10,299 samples/s</title></rect>
+        <text x="85.0" y="211.7" text-anchor="middle" class="t t-acc" style="font-size:12px">65%</text>
+        <text x="85.0" y="250" text-anchor="middle" class="t" style="font-size:12px">64</text>
+        <rect x="116.0" y="211.8" width="18" height="18.2" class="f-acc"><title>G1, M5 Pro GPU, 256 robots: 18,195 samples/s</title></rect>
+        <rect x="136.0" y="200.6" width="18" height="29.4" class="f-mute"><title>G1, NVIDIA L4, 256 robots: 29,372 samples/s</title></rect>
+        <text x="135.0" y="192.6" text-anchor="middle" class="t t-acc" style="font-size:12px">62%</text>
+        <text x="135.0" y="250" text-anchor="middle" class="t" style="font-size:12px">256</text>
+        <rect x="166.0" y="197.2" width="18" height="32.8" class="f-acc"><title>G1, M5 Pro GPU, 1,024 robots: 32,789 samples/s</title></rect>
+        <rect x="186.0" y="167.6" width="18" height="62.4" class="f-mute"><title>G1, NVIDIA L4, 1,024 robots: 62,388 samples/s</title></rect>
+        <text x="185.0" y="159.6" text-anchor="middle" class="t t-acc" style="font-size:12px">53%</text>
+        <text x="185.0" y="250" text-anchor="middle" class="t" style="font-size:12px">1,024</text>
+        <rect x="216.0" y="186.5" width="18" height="43.5" class="f-acc"><title>G1, M5 Pro GPU, 4,096 robots: 43,471 samples/s</title></rect>
+        <rect x="236.0" y="152.0" width="18" height="78.0" class="f-mute"><title>G1, NVIDIA L4, 4,096 robots: 77,995 samples/s</title></rect>
+        <text x="235.0" y="144.0" text-anchor="middle" class="t t-acc" style="font-size:12px">56%</text>
+        <text x="235.0" y="250" text-anchor="middle" class="t" style="font-size:12px">4,096</text>
+        <text x="285" y="22" class="t-serif">Go2</text>
+        <text x="485" y="22" text-anchor="end" class="t">18 DoFs</text>
+        <line x1="285" x2="485" y1="230.0" y2="230.0" class="s s-thin s-mute"/>
+        <line x1="285" x2="485" y1="180.0" y2="180.0" class="s s-thin s-mute dash"/>
+        <line x1="285" x2="485" y1="130.0" y2="130.0" class="s s-thin s-mute dash"/>
+        <line x1="285" x2="485" y1="80.0" y2="80.0" class="s s-thin s-mute dash"/>
+        <rect x="291.0" y="215.4" width="18" height="14.6" class="f-acc"><title>Go2, M5 Pro GPU, 64 robots: 14,600 samples/s</title></rect>
+        <rect x="311.0" y="207.4" width="18" height="22.6" class="f-mute"><title>Go2, NVIDIA L4, 64 robots: 22,620 samples/s</title></rect>
+        <text x="310.0" y="199.4" text-anchor="middle" class="t t-acc" style="font-size:12px">65%</text>
+        <text x="310.0" y="250" text-anchor="middle" class="t" style="font-size:12px">64</text>
+        <rect x="341.0" y="182.2" width="18" height="47.8" class="f-acc"><title>Go2, M5 Pro GPU, 256 robots: 47,839 samples/s</title></rect>
+        <rect x="361.0" y="168.3" width="18" height="61.7" class="f-mute"><title>Go2, NVIDIA L4, 256 robots: 61,674 samples/s</title></rect>
+        <text x="360.0" y="160.3" text-anchor="middle" class="t t-acc" style="font-size:12px">78%</text>
+        <text x="360.0" y="250" text-anchor="middle" class="t" style="font-size:12px">256</text>
+        <rect x="391.0" y="138.5" width="18" height="91.5" class="f-acc"><title>Go2, M5 Pro GPU, 1,024 robots: 91,487 samples/s</title></rect>
+        <rect x="411.0" y="117.4" width="18" height="112.6" class="f-mute"><title>Go2, NVIDIA L4, 1,024 robots: 112,552 samples/s</title></rect>
+        <text x="410.0" y="109.4" text-anchor="middle" class="t t-acc" style="font-size:12px">81%</text>
+        <text x="410.0" y="250" text-anchor="middle" class="t" style="font-size:12px">1,024</text>
+        <rect x="441.0" y="102.2" width="18" height="127.8" class="f-acc"><title>Go2, M5 Pro GPU, 4,096 robots: 127,823 samples/s</title></rect>
+        <rect x="461.0" y="100.8" width="18" height="129.2" class="f-mute"><title>Go2, NVIDIA L4, 4,096 robots: 129,188 samples/s</title></rect>
+        <text x="460.0" y="92.8" text-anchor="middle" class="t t-acc" style="font-size:12px">99%</text>
+        <text x="460.0" y="250" text-anchor="middle" class="t" style="font-size:12px">4,096</text>
+        <text x="510" y="22" class="t-serif">ANYmal C</text>
+        <text x="710" y="22" text-anchor="end" class="t">18 DoFs</text>
+        <line x1="510" x2="710" y1="230.0" y2="230.0" class="s s-thin s-mute"/>
+        <line x1="510" x2="710" y1="180.0" y2="180.0" class="s s-thin s-mute dash"/>
+        <line x1="510" x2="710" y1="130.0" y2="130.0" class="s s-thin s-mute dash"/>
+        <line x1="510" x2="710" y1="80.0" y2="80.0" class="s s-thin s-mute dash"/>
+        <rect x="516.0" y="217.5" width="18" height="12.5" class="f-acc"><title>ANYmal C, M5 Pro GPU, 64 robots: 12,547 samples/s</title></rect>
+        <rect x="536.0" y="206.0" width="18" height="24.0" class="f-mute"><title>ANYmal C, NVIDIA L4, 64 robots: 23,967 samples/s</title></rect>
+        <text x="535.0" y="198.0" text-anchor="middle" class="t t-acc" style="font-size:12px">52%</text>
+        <text x="535.0" y="250" text-anchor="middle" class="t" style="font-size:12px">64</text>
+        <rect x="566.0" y="186.1" width="18" height="43.9" class="f-acc"><title>ANYmal C, M5 Pro GPU, 256 robots: 43,889 samples/s</title></rect>
+        <rect x="586.0" y="158.6" width="18" height="71.4" class="f-mute"><title>ANYmal C, NVIDIA L4, 256 robots: 71,418 samples/s</title></rect>
+        <text x="585.0" y="150.6" text-anchor="middle" class="t t-acc" style="font-size:12px">61%</text>
+        <text x="585.0" y="250" text-anchor="middle" class="t" style="font-size:12px">256</text>
+        <rect x="616.0" y="141.5" width="18" height="88.5" class="f-acc"><title>ANYmal C, M5 Pro GPU, 1,024 robots: 88,460 samples/s</title></rect>
+        <rect x="636.0" y="86.3" width="18" height="143.7" class="f-mute"><title>ANYmal C, NVIDIA L4, 1,024 robots: 143,681 samples/s</title></rect>
+        <text x="635.0" y="78.3" text-anchor="middle" class="t t-acc" style="font-size:12px">62%</text>
+        <text x="635.0" y="250" text-anchor="middle" class="t" style="font-size:12px">1,024</text>
+        <rect x="666.0" y="104.2" width="18" height="125.8" class="f-acc"><title>ANYmal C, M5 Pro GPU, 4,096 robots: 125,802 samples/s</title></rect>
+        <rect x="686.0" y="53.9" width="18" height="176.1" class="f-mute"><title>ANYmal C, NVIDIA L4, 4,096 robots: 176,137 samples/s</title></rect>
+        <text x="685.0" y="45.9" text-anchor="middle" class="t t-acc" style="font-size:12px">71%</text>
+        <text x="685.0" y="250" text-anchor="middle" class="t" style="font-size:12px">4,096</text>
+        <rect x="60" y="262" width="12" height="12" class="f-acc"/><text x="80" y="272" class="t">M5 Pro GPU (Metal)</text>
+        <rect x="250" y="262" width="12" height="12" class="f-mute"/><text x="270" y="272" class="t">NVIDIA L4 (CUDA)</text>
+        <text x="710" y="272" text-anchor="end" class="t t-acc">%: M5 Pro / L4</text>
+      </svg>
+      <figcaption>Samples per second by number of robots, M5 Pro against an NVIDIA L4.</figcaption>
+    </figure>
+    <p>On the CPU, the G1 runs at about 700 samples per second however many robots there are, because one core does all the work. On the GPU, more robots keep more of it busy, so the gap grows with the number of robots: from 10 times the CPU at 64 robots to 44 times at 1,024. Against the L4, the M5 Pro's GPU reaches 53 to 65% of its speed with the G1. The quadrupeds take the faster path for small robots and come closer: with 4,096 robots, the Go2 almost matches the L4. Here are its numbers in full, with the CPU, in samples per second:</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Robots</th><th>M5 Pro CPU</th><th>M5 Pro GPU</th><th>NVIDIA L4</th><th>M5 Pro GPU / L4</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>64</td><td>242</td><td>14,600</td><td>22,620</td><td>65%</td></tr>
+          <tr><td>256</td><td>279</td><td>47,839</td><td>61,674</td><td>78%</td></tr>
+          <tr><td>1,024</td><td>262</td><td>91,487</td><td>112,552</td><td>81%</td></tr>
+          <tr><td>4,096</td><td>–</td><td>127,823</td><td>129,188</td><td>99%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Fast is only useful if it's right. From the same targets, the GPU simulates what the CPU does, down to the rounding of 32-bit floats, until the G1 falls, which it does with random targets and no balance controller. After that, the impacts of its falls amplify tiny rounding differences, and single worlds drift apart, just as much on CUDA as on Metal.</p>
+    <p>The <a href="https://github.com/woll-an/warp-on-metal">README</a> has all the numbers and the commands to reproduce them.</p>
+
+    <p>The code is on GitHub as <a href="https://github.com/woll-an/warp-on-metal">warp-on-metal</a>, under the Apache 2.0 license. It's research code: it works for the scenes above and has been tested on an M5 Pro, so expect gaps elsewhere.</p>
+  </div>
+
+  <nav class="pager" aria-label="More writing">
+    <a class="prev" href="../../#writing"><small>← Writing</small><strong>All posts</strong></a>
+    <a class="next" href="../robot-pose/"><small>Series →</small><strong>How robot arms move</strong></a>
+  </nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

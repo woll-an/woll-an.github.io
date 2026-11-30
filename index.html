@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Annika Wollschläger — Robotics engineer &amp; tech lead</title>
+  <meta name="description" content="Annika Wollschläger is a tech lead and engineering manager in Zurich, CH, with a background in robotics, reinforcement-learning deployment and large-scale systems.">
+  <meta property="og:title" content="Annika Wollschläger">
+  <meta property="og:description" content="Passionate about robots and the people who bring them to life.">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/site.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+      "@sparkjsdev/spark": "https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.js"
+    } }
+  </script>
+</head>
+<body>
+
+<header class="site-header site-header--overlay" id="top">
+  <div class="wrap">
+    <a class="wordmark" href="./">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#about">About</a>
+      <a href="#work">Work</a>
+      <a href="#projects">Projects</a>
+      <a href="#writing">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- Hero: a sticky stage holds the splat canvas; chapters scroll over it. -->
+  <section class="hero" id="hero" aria-label="Introduction">
+    <div class="hero__stage">
+      <div class="hero__fallback" aria-hidden="true"></div>
+      <canvas class="hero__canvas" id="hero-canvas" aria-hidden="true"></canvas>
+      <div class="hero__vignette" aria-hidden="true"></div>
+      <div class="hero__progress" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="hero__intro wrap" id="hero-intro">
+        <p class="eyebrow">Robotics · Tech lead &amp; Manager · Zurich, CH</p>
+        <h1 class="hero__name">Annika<br><em>Wollschläger</em></h1>
+        <p class="hero__tagline">Passionate about robots and the people who bring them to life.</p>
+        <p class="hero__links"><a href="https://github.com/woll-an">GitHub</a><a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a></p>
+        <p class="hero__cue">Scroll</p>
+      </div>
+    </div>
+
+    <div class="hero__chapters wrap">
+      <div class="chapter" aria-hidden="true"></div>
+
+      <article class="chapter" data-scene="legs">
+        <div class="chapter__card">
+          <p class="chapter__meta"><span><b>01</b> Legs</span><span>Zurich, CH · 2024–2026</span></p>
+          <h2 class="chapter__title">From simulation to the real world</h2>
+          <p class="chapter__body">At the RAI Institute I led the development of the platform that ran reinforcement-learning policies on humanoids, quadrupeds and wheeled robots, in simulation and on real hardware.</p>
+        </div>
+      </article>
+
+      <article class="chapter chapter--right" data-scene="cloud">
+        <div class="chapter__card">
+          <p class="chapter__meta"><span><b>02</b> Infrastructure</span><span>Zurich, CH · 2020–2024</span></p>
+          <h2 class="chapter__title">Systems that never sleep</h2>
+          <p class="chapter__body">At Google I was a site reliability engineer for continuous deployment and led the migration of thousands of teams to a new global push backend. In parallel, I wrote motion planners for robots at Intrinsic.</p>
+        </div>
+      </article>
+
+      <article class="chapter" data-scene="arm">
+        <div class="chapter__card">
+          <p class="chapter__meta"><span><b>03</b> Arms</span><span>Munich, DE · 2017–2020</span></p>
+          <h2 class="chapter__title">Seven joints, one smooth motion</h2>
+          <p class="chapter__body">At Franka Emika I worked on motion control and planning for a seven-degree-of-freedom robot arm, and on tools that make programming a robot feel intuitive.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="about">
+    <div class="wrap">
+      <header class="sec-head"><span class="sec-num">01</span><h2 class="sec-title">About</h2></header>
+      <div class="about-text">
+        <p class="about__lede">Passionate about robots and the people who bring them to life.</p>
+        <p>I'm a tech lead and engineering manager based in Zurich, CH. I've spent my career where research meets real-world deployment: in research labs, at a large tech company and at robotics startups, working on robot arms, globally distributed infrastructure and legged robots.</p>
+        <p>Good engineering is a team sport, and I care about the people as much as the robots. I hire and mentor engineers, set up the practices that help large groups work well together, and founded a mentoring program at work.</p>
+        <p class="links"><a href="https://github.com/woll-an">GitHub</a><a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="work">
+    <div class="wrap">
+      <header class="sec-head"><span class="sec-num">02</span><h2 class="sec-title">Experience</h2></header>
+      <ol class="jobs">
+        <li class="job">
+          <div class="job__meta">
+            <p class="job__when">2024 – 2026</p>
+            <p class="job__where">Zurich, CH</p>
+          </div>
+          <div class="job__body">
+            <h3 class="job__title">Tech Lead &amp; Manager <span>· RAI Institute</span></h3>
+            <p class="job__summary">Brought reinforcement-learning research from simulation onto real robots, leading both the engineering and the team behind it.</p>
+            <ul class="job__points">
+              <li>Led the development of the multi-robot software platform that took perceptive reinforcement-learning policies from simulation onto humanoids, quadrupeds and wheeled robots.</li>
+              <li>Recruited and managed three research engineers building infrastructure and ML pipelines that sped up research.</li>
+              <li>Co-defined the research roadmap for autonomous navigation in unstructured environments for a 30-person research team.</li>
+              <li>Co-authored <a href="https://github.com/rai-opensource/exploy">exploy</a>, cutting the time to deploy a new policy from hours to seconds.</li>
+              <li>Applied RL to robust outdoor humanoid control, with fall recovery above 95%.</li>
+              <li>Established engineering practices for 50+ contributors and founded a mentoring program with 70%+ participation.</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="job">
+          <div class="job__meta">
+            <p class="job__when">2020 – 2024</p>
+            <p class="job__where">Zurich, CH</p>
+          </div>
+          <div class="job__body">
+            <h3 class="job__title">Senior Software Engineer <span>· Google / Intrinsic</span></h3>
+            <p class="job__summary">Site reliability for Google's global deployment infrastructure and, in parallel, motion planning for robots at Intrinsic.</p>
+            <ul class="job__points">
+              <li>Led the migration of thousands of teams to a new backend for global continuous deployment, keeping pushes safe and uninterrupted.</li>
+              <li>Designed a configuration push pipeline that cut time-to-live from hours to minutes.</li>
+              <li>Fixed scaling bottlenecks in a sharded service, extending its growth capacity from two to 5+ years.</li>
+              <li>Incident response for large-scale alerting and rollout services.</li>
+              <li>At Intrinsic: motion planners to evaluate the control stack, and optimized trajectories for payload identification.</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="job">
+          <div class="job__meta">
+            <p class="job__when">2017 – 2020</p>
+            <p class="job__where">Munich, DE</p>
+          </div>
+          <div class="job__body">
+            <h3 class="job__title">Robotics Software Engineer <span>· Franka Emika</span></h3>
+            <p class="job__summary">Motion control, planning and programming tools for a seven-degree-of-freedom robot arm.</p>
+            <ul class="job__points">
+              <li>Improved motion control and planning for the arm.</li>
+              <li>Developed tools and concepts for intuitive robot programming.</li>
+            </ul>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" id="background">
+    <div class="wrap">
+      <header class="sec-head"><span class="sec-num">03</span><h2 class="sec-title">Skills &amp; background</h2></header>
+      <div class="panels">
+        <div class="panel">
+          <h3 class="panel__title">Robotics &amp; ML</h3>
+          <ul class="chips"><li>ROS 2</li><li>MuJoCo</li><li>Isaac Sim</li><li>PyTorch</li><li>ONNX</li><li>Reinforcement learning</li><li>Motion planning &amp; control</li></ul>
+        </div>
+        <div class="panel">
+          <h3 class="panel__title">Systems</h3>
+          <ul class="chips"><li>C++</li><li>Python</li><li>Go</li><li>Kubernetes</li><li>Docker</li><li>Bazel</li><li>CI/CD</li><li>Linux</li><li>Distributed systems</li></ul>
+        </div>
+        <div class="panel">
+          <h3 class="panel__title">Leadership</h3>
+          <ul class="chips"><li>System architecture</li><li>Technical roadmaps</li><li>Hiring</li><li>Cross-site teams</li><li>Engineering practices</li><li>Mentoring</li></ul>
+        </div>
+        <div class="panel">
+          <h3 class="panel__title">Education</h3>
+          <ul class="plain">
+            <li><b>MSc Robotics, Cognition and Intelligence</b><span>Technical University of Munich, DE</span></li>
+            <li><b>BEng Mechatronics</b><span>Baden-Württemberg Cooperative State University, Mosbach, DE</span></li>
+            <li><b>BSc Cognitive Science</b><span>University of Osnabrück, DE</span></li>
+          </ul>
+        </div>
+        <div class="panel">
+          <h3 class="panel__title">Volunteering</h3>
+          <ul class="plain">
+            <li><b>Tech and science workshops for children</b><span>Startbahn29, Dübendorf, CH</span></li>
+            <li><b>Volunteer firefighter</b><span>Fällanden, CH</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="projects">
+    <div class="wrap">
+      <header class="sec-head"><span class="sec-num">04</span><h2 class="sec-title">Projects</h2></header>
+      <div class="cards">
+        <a class="card" href="https://github.com/rai-opensource/exploy">
+          <p class="eyebrow">Open source · C++ / Python</p>
+          <h3 class="card__title">exploy</h3>
+          <p>Exports and deploys reinforcement-learning policies. Exploy traces the whole environment logic, including observations, the policy and action processing, into a single ONNX graph, so a policy behaves the same in simulation and on the robot.</p>
+          <span class="card__more">GitHub →</span>
+        </a>
+        <a class="card" href="writing/robot-pose/">
+          <p class="eyebrow">Writing · 8 parts</p>
+          <h3 class="card__title">How robot arms move</h3>
+          <p>A series that explains the core ideas of robot manipulators, from poses and transformations to the Jacobian, dynamics and impedance control. Each part has interactive demos.</p>
+          <span class="card__more">Start reading →</span>
+        </a>
+        <a class="card" href="https://github.com/woll-an/warp-on-metal">
+          <p class="eyebrow">Open source · Python / Metal</p>
+          <h3 class="card__title">warp-on-metal</h3>
+          <p>Runs NVIDIA Warp's kernels on Apple's GPU through Metal, so Newton and MuJoCo Warp simulate robots on a Mac's GPU instead of one CPU core, unchanged. A G1 humanoid simulates 44 times faster than on the CPU, at about half the speed of an NVIDIA L4.</p>
+          <span class="card__more">GitHub →</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="writing">
+    <div class="wrap">
+      <header class="sec-head"><span class="sec-num">05</span><h2 class="sec-title">Writing</h2></header>
+      <h3 class="list-head">Posts</h3>
+      <ol class="post-list post-list--posts" id="posts"></ol>
+      <h3 class="list-head">How robot arms move: a series in eight parts</h3>
+      <p class="series-intro">The core ideas of robot manipulators, from "where is the robot?" up to how a robot can feel and react to contact. Expect some vectors and matrices; most parts include a small simulated arm you can move yourself.</p>
+      <ol class="post-list" id="post-list"></ol>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+
+<script type="module">
+  import { renderPostList, renderPosts } from "./assets/js/posts.js";
+  renderPosts(document.getElementById("posts"), "writing/");
+  renderPostList(document.getElementById("post-list"), "writing/");
+</script>
+<script type="module" src="assets/js/hero.js"></script>
+</body>
+</html>

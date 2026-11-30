@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forward kinematics — How robot arms move — Annika Wollschläger</title>
+  <meta name="description" content="Forward kinematics: computing the pose of a robot's end-effector from the angles of its joints by chaining transformation matrices.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script type="module" src="../../assets/js/arm-demo.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">How robot arms move</a><span>·</span><span>Part 3</span></p>
+    <h1 class="article__title">Forward kinematics</h1>
+    <p class="article__dek">Given the angle of every joint, where is the robot's hand? Chaining a few transformation matrices answers that question.</p>
+  </header>
+
+  <div class="prose">
+    <p>Kinematics is the relationship between a robot's geometry and its motion in Cartesian space. It takes into account two things: the lengths of the robot's links and the robot's configuration.</p>
+    <p>A <strong>configuration</strong> describes the state of the parts of the robot we control. For a robot arm, that's the state of its motors, which turn the rotational joints. We can measure how far each motor has turned from its starting position. For a robot with three joints, we collect these angles in a three-dimensional vector $q$, where each entry is the rotation of one joint in radians, for example $q = [0.5, 0, 1]^T$.</p>
+    <p class="note">In the literature you'll often see a distinction between the rotation of the motor, $\theta$, and the rotation of the joint, $q$. Depending on how the robot is built, for example whether there's a gearbox in between, they may or may not be the same. I'll mostly use the joint rotation, but feel free to picture a motor turning if that's more intuitive for you.</p>
+
+    <h2>Chaining transformations</h2>
+    <p>Our goal is a transformation matrix $T_{O,ee}(q)$ that gives us the pose of the end-effector for any configuration $q$. The subscript says it's the transformation from the origin (O) to the end-effector (ee). We know the geometry of the three links, and we have sensors that measure the rotation of the three joints. That's enough to write each joint's rotation, together with the translation along its link, as a transformation matrix.</p>
+    <p>As we saw in the part on <a href="../transformation-matrices/">transformation matrices</a>, we can chain several transformations to get the overall one, here from the origin all the way to the tip of the end-effector. For our robot:</p>
+    $$
+    T_{O,ee}(q) = T_{O,0}(q_0) \cdot T_{0,1}(q_1) \cdot T_{1,2}(q_2) \cdot T_{2,ee}
+    $$
+    <p>Each of these is a simple rotation and translation that depends on one joint angle and one link length. It's like working out where your fingertip is: start at the shoulder, follow the upper arm to the elbow, the forearm to the wrist, and the hand to the fingertip, bending at each joint along the way.</p>
+    <p>Here's the arm again, with all three joints free. Keep it open while we go through the matrices.</p>
+    <arm-demo id="demo"></arm-demo>
+
+    <h2>A transformation for each joint</h2>
+    <h3>Joint 0</h3>
+    <p>This one is simple, because we put the origin of the workspace right at the first joint. There's no translation, only the rotation $q_0$:</p>
+    $$
+    T_{O,0}(q_0) = \begin{bmatrix}
+    \cos q_0 &amp; -\sin q_0 &amp; 0 \\
+    \sin q_0 &amp; \cos q_0 &amp; 0 \\
+    0 &amp; 0 &amp; 1
+    \end{bmatrix}
+    $$
+    <h3>Joint 1</h3>
+    <p>Besides the joint's rotation $q_1$, there's a translation of 0.15 m along the x-axis, the length of the first link:</p>
+    $$
+    T_{0,1}(q_1) = \begin{bmatrix}
+    \cos q_1 &amp; -\sin q_1 &amp; 0.15 \\
+    \sin q_1 &amp; \cos q_1 &amp; 0 \\
+    0 &amp; 0 &amp; 1
+    \end{bmatrix}
+    $$
+    <h3>Joint 2</h3>
+    <p>This has the same form as joint 1: the rotation $q_2$, plus 0.15 m along the second link:</p>
+    $$
+    T_{1,2}(q_2) = \begin{bmatrix}
+    \cos q_2 &amp; -\sin q_2 &amp; 0.15 \\
+    \sin q_2 &amp; \cos q_2 &amp; 0 \\
+    0 &amp; 0 &amp; 1
+    \end{bmatrix}
+    $$
+    <h3>End-effector</h3>
+    <p>There's no joint at the tip, so nothing rotates. We only translate by 0.03 m along the end-effector:</p>
+    $$
+    T_{2,ee} = \begin{bmatrix}
+    1 &amp; 0 &amp; 0.03 \\
+    0 &amp; 1 &amp; 0 \\
+    0 &amp; 0 &amp; 1
+    \end{bmatrix}
+    $$
+
+    <h2>Putting it together</h2>
+    <p>Multiplying all four matrices gives us $T_{O,ee}(q)$, the transformation from the origin to the end-effector. It has the same shape as every transformation matrix so far:</p>
+    $$
+    T_{O,ee}(q) = \begin{bmatrix}
+    \cos\phi_{O,ee} &amp; -\sin\phi_{O,ee} &amp; x_{O,ee} \\
+    \sin\phi_{O,ee} &amp; \cos\phi_{O,ee} &amp; y_{O,ee} \\
+    0 &amp; 0 &amp; 1
+    \end{bmatrix}
+    $$
+    <p>with</p>
+    $$
+    \begin{aligned}
+    \phi_{O,ee} &amp;= q_0 + q_1 + q_2 \\
+    x_{O,ee} &amp;= 0.15 \cos q_0 + 0.15 \cos(q_0 + q_1) + 0.03 \cos(q_0 + q_1 + q_2) \\
+    y_{O,ee} &amp;= 0.15 \sin q_0 + 0.15 \sin(q_0 + q_1) + 0.03 \sin(q_0 + q_1 + q_2)
+    \end{aligned}
+    $$
+    <p>The orientation of the end-effector, measured from the origin, is simply the sum of the three joint angles. Try it in the demo: whatever you do with the sliders, φ in the readout is always q0 + q1 + q2 (wrapped back into the range from $-\pi$ to $\pi$ once it goes past that).</p>
+    <p>The x and y coordinates look more complicated, but they follow a clear pattern. Each link contributes its length times the cosine (for x) or sine (for y) of its absolute angle, meaning its angle measured from the x-axis rather than from the previous link. That absolute angle is the sum of all joint angles up to and including that link's joint. If all joints are at zero, every cosine is 1 and x comes out as $0.15 + 0.15 + 0.03 = 0.33$, the full reach of the arm.</p>
+    <p>Let's try the example configuration from the start, $q = [0.5, 0, 1]^T$. The angles add up to $\phi = 1.5$, and the formulas give $x \approx 0.27$ and $y \approx 0.17$. Set the sliders to q0 = 0.5, q1 = 0 and q2 = 1, and the readout agrees.</p>
+    <p>Given the configuration of the robot, we can now compute the Cartesian pose of the tip of its end-effector. This is called <strong>forward kinematics</strong>. Take a moment to appreciate what that means: the robot can translate its internal state, a handful of motor angles, into a description of space that means something to us. So when we ask it where it is, we finally understand the answer.</p>
+    <div class="dialogue">
+      <p><b>You</b>Hey, where are you?</p>
+      <p><b>Robot</b>At (0.27, 0.17) with a rotation of 1.5. The origin is the center of my first joint.</p>
+      <p><b>You</b>Great, I'll be there in a second.</p>
+    </div>
+    <figure class="illo">
+      <svg viewBox="0 0 640 290" role="img" aria-label="The three-link robot arm, teal, orange and gold, reaching out while a stick figure touches the tip of its end-effector.">
+        <path class="s s-thin s-mute" d="M60 270 H580"/>
+        <path class="s f-paper" d="M130 270 A40 40 0 0 1 210 270 Z"/>
+        <rect class="s f-teal" x="0" y="-9" width="110" height="18" rx="9" transform="translate(170 230) rotate(-74.5)"/>
+        <rect class="s f-acc" x="0" y="-9" width="110" height="18" rx="9" transform="translate(199.4 124) rotate(-5.7)"/>
+        <path class="s f-gold" d="M0 -8 H22 L34 0 L22 8 H0 Z" transform="translate(308.9 113) rotate(40.1)"/>
+        <circle class="s f-bg" cx="170" cy="230" r="11"/>
+        <circle class="s f-bg" cx="199.4" cy="124" r="11"/>
+        <circle class="s f-bg" cx="308.9" cy="113" r="11"/>
+        <circle class="s f-bg" cx="400" cy="140" r="16"/>
+        <path class="s" d="M400 156 V226 M400 226 L382 270 M400 226 L418 270 M400 172 L370 166 L337.9 136.9 M400 172 L414 212"/>
+      </svg>
+      <figcaption>Found it.</figcaption>
+    </figure>
+  </div>
+
+  <nav class="pager" id="pager" aria-label="Series navigation"></nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+<script type="module">
+  import { renderPager } from "../../assets/js/posts.js";
+  renderPager(document.getElementById("pager"), "forward-kinematics");
+</script>
+</body>
+</html>

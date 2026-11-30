@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inverse kinematics — How robot arms move — Annika Wollschläger</title>
+  <meta name="description" content="Inverse kinematics computes the joint angles a robot needs to reach a given end-effector pose. Here's the geometric solution for a planar three-joint arm.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script type="module" src="../../assets/js/arm-demo.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">How robot arms move</a><span>·</span><span>Part 4</span></p>
+    <h1 class="article__title">Inverse kinematics</h1>
+    <p class="article__dek">We rarely want a robot to tell us where it is. We want to tell it where to go, and that means working backward from a pose to the joint angles.</p>
+  </header>
+
+  <div class="prose">
+    <p>To be honest, we don't usually need our robot to tell us where it is. We want to tell it where it <em>should</em> be. How do we do that?</p>
+    <p>Imagine you have a GPS device and want to get to 22°13'27.8"N 22°06'55.7"E. The device shows your current coordinates, nothing else: no map, no arrow. You could still get there by walking in a random direction, checking whether the numbers got closer to the goal, and correcting. You'd arrive eventually, but it would be a long walk.</p>
+    <p>A robot could do the same. If we ask it to move its end-effector to $(0.2, 0.1)$ with a rotation of $0.75$, it could turn its motors in some direction, check how far the current pose is from the goal, and adjust.</p>
+    <p>Try it yourself. Can you move the end-effector to $(0, 0)$ with a rotation of $0$? The current pose is shown below the arm.</p>
+    <arm-demo></arm-demo>
+    <p>That's fiddly, isn't it? It would be much better to <em>compute</em> the configuration, meaning the joint angles the robot will have at the goal pose, and then move the joints straight there.</p>
+    <p>In other words, we want a formula that takes a pose as input and returns the configuration $q$. In <a href="../forward-kinematics/">forward kinematics</a> we built the opposite: configuration in, pose out. So this problem is called, you might have guessed it, <strong>inverse kinematics</strong>, or IK for short.</p>
+    <p>Unfortunately, there's no one-size-fits-all solution. Depending on the robot, the problem ranges from a few lines of trigonometry to something genuinely hard, and there are different strategies for solving it. Two common ones are algebraic and geometric inverse kinematics.</p>
+
+    <h2>Algebraic inverse kinematics</h2>
+    <p>In the algebraic approach, we set up a system of equations and solve it. For our planar robot, we can take the three forward kinematics equations and solve them for $q_0$, $q_1$ and $q_2$:</p>
+    <p>$$\phi = q_0 + q_1 + q_2$$</p>
+    <p>$$x = l_0 \cos(q_0) + l_1 \cos(q_0 + q_1) + l_2 \cos(q_0 + q_1 + q_2)$$</p>
+    <p>$$y = l_0 \sin(q_0) + l_1 \sin(q_0 + q_1) + l_2 \sin(q_0 + q_1 + q_2)$$</p>
+    <p>Here $l_0$, $l_1$ and $l_2$ are the link lengths. With good computer algebra software, solving these is a matter of typing them in and waiting. In this post, though, I want to show you the geometric approach, because it reveals <em>why</em> the answer looks the way it does.</p>
+
+    <h2>Geometric inverse kinematics</h2>
+    <p>As the name suggests, this approach is mostly trigonometry. It helps to have the definitions of sine, cosine and tangent at hand, along with the Pythagorean theorem and the law of cosines.</p>
+    <p>The picture below shows our robot in some arbitrary pose. Given $x$, $y$ and $\phi$, we want the three joint angles $q_0$, $q_1$ and $q_2$. I've marked four triangles. Let's go through what we know about each one.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 320" role="img" aria-label="A planar three-link arm reaching up and to the right, with its elbow bent clockwise. Four shaded triangles: a right triangle under the end-effector link l2 with angle phi at the wrist p2; a right triangle under the line r from the base to p2, with legs x′ and y′; the triangle formed by l0, l1 and r; and a small right triangle between the extension of l0 and link l1, with the elbow angle q1.">
+        <polygon points="170,288 411.1,288 411.1,112.8" class="f-paper"/>
+        <polygon points="170,288 265.4,165.9 411.1,112.8" class="f-rule"/>
+        <polygon points="265.4,165.9 346.4,62.3 411.1,112.8" class="f-paper"/>
+        <polygon points="411.1,112.8 477.3,112.8 477.3,48.9" class="f-paper"/>
+        <line x1="170" y1="288" x2="518.3" y2="288" class="s s-thin"/>
+        <polygon points="527.3,288 518.3,283.9 518.3,292.1" class="f-ink"/>
+        <line x1="170" y1="288" x2="170" y2="45.9" class="s s-thin"/>
+        <polygon points="170,36.9 165.9,45.9 174.1,45.9" class="f-ink"/>
+        <text x="527.3" y="310" text-anchor="middle" class="t-serif">x</text>
+        <text x="152" y="46.9" text-anchor="middle" class="t-serif">y</text>
+        <line x1="411.1" y1="112.8" x2="411.1" y2="288" class="s s-thin s-mute dash"/>
+        <line x1="170" y1="288" x2="411.1" y2="112.8" class="s s-thin s-mute"/>
+        <line x1="265.4" y1="165.9" x2="355" y2="51.2" class="s s-thin s-mute dash"/>
+        <line x1="346.4" y1="62.3" x2="411.1" y2="112.8" class="s s-thin s-mute"/>
+        <line x1="411.1" y1="112.8" x2="501.3" y2="112.8" class="s s-thin s-mute dash"/>
+        <line x1="477.3" y1="112.8" x2="477.3" y2="48.9" class="s s-thin s-mute"/>
+        <line x1="411.1" y1="112.8" x2="463.7" y2="93.7" class="s s-thin s-mute dash"/>
+        <path d="M402.1 288 L402.1 279 L411.1 279" class="s s-thin s-mute"/>
+        <path d="M468.3 112.8 L468.3 103.8 L477.3 103.8" class="s s-thin s-mute"/>
+        <path d="M340.8 69.4 L347.9 74.9 L353.4 67.8" class="s s-thin s-mute"/>
+        <path d="M212 288 A42 42 0 0 0 195.9 254.9" class="s s-thin"/>
+        <text x="222.1" y="267.6" text-anchor="middle" class="t">q₀</text>
+        <path d="M290.1 134.3 A40 40 0 0 1 303 152.2" class="s s-thin"/>
+        <text x="309.1" y="139.1" text-anchor="middle" class="t">q₁</text>
+        <path d="M467.5 92.3 A60 60 0 0 0 454.2 71.2" class="s s-thin"/>
+        <text x="491.4" y="87" text-anchor="middle" class="t">q₂</text>
+        <path d="M441.1 112.8 A30 30 0 0 0 432.7 92" class="s s-thin"/>
+        <text x="454.3" y="110.4" text-anchor="middle" class="t-serif">φ</text>
+        <rect x="-5.5" y="-5.5" width="166" height="11" rx="5.5" transform="translate(170 288) rotate(-52)" class="f-teal"/>
+        <rect x="-5.5" y="-5.5" width="166" height="11" rx="5.5" transform="translate(265.4 165.9) rotate(-20)" class="f-acc"/>
+        <polygon points="406.2,107.8 477.3,48.9 415.9,117.9" class="f-gold"/>
+        <circle cx="170" cy="288" r="6" class="f-ink"/>
+        <circle cx="170" cy="288" r="2.4" class="f-bg"/>
+        <circle cx="265.4" cy="165.9" r="6" class="f-ink"/>
+        <circle cx="265.4" cy="165.9" r="2.4" class="f-bg"/>
+        <circle cx="411.1" cy="112.8" r="6" class="f-ink"/>
+        <circle cx="411.1" cy="112.8" r="2.4" class="f-bg"/>
+        <text x="200.4" y="219.4" text-anchor="middle" class="t-serif">l₀</text>
+        <text x="330.7" y="124.7" text-anchor="middle" class="t-serif">l₁</text>
+        <text x="430.3" y="72.5" text-anchor="middle" class="t-serif">l₂</text>
+        <text x="301.1" y="221" text-anchor="middle" class="t-serif">r</text>
+        <text x="421.1" y="138.8" text-anchor="start" class="t-serif">p₂</text>
+        <text x="290.5" y="312" text-anchor="middle" class="t-serif">x′</text>
+        <text x="421.1" y="214.4" text-anchor="start" class="t-serif">y′</text>
+        <text x="489.3" y="53.9" text-anchor="start" class="t">(x, y)</text>
+      </svg>
+      <figcaption>Four triangles lead from the pose (x, y, φ) back to the joint angles. Here the elbow bends clockwise.</figcaption>
+    </figure>
+
+    <h3>The end-effector triangle</h3>
+    <p>We already know a lot about the end-effector triangle. It has a right angle at the bottom right, the angle at the bottom left is $\phi$, its hypotenuse is the end-effector length $l_2$, and its top corner is the end-effector position $(x, y)$.</p>
+    <p>That's enough to find $p_2$, the center of the last joint, sometimes called the wrist. By the definitions of sine and cosine, the bottom side of the triangle has length $l_2 \cos(\phi)$ and the right side has length $l_2 \sin(\phi)$. Stepping back from the tip by those amounts gives</p>
+    <p>$$p_2 = \begin{bmatrix} x' \\ y' \end{bmatrix} = \begin{bmatrix} x - l_2 \cos(\phi) \\ y - l_2 \sin(\phi) \end{bmatrix}$$</p>
+    <p>This is the key trick: once we know where the wrist is, the rest of the problem only involves the first two links.</p>
+
+    <h3>The triangle under r</h3>
+    <p>The triangle under $r$ has a right angle at the bottom right, and its other two corners are the base and $p_2$. The Pythagorean theorem gives the length $r$ of its hypotenuse, the straight-line distance from the base to the wrist:</p>
+    <p>$$r^2 = x'^2 + y'^2$$</p>
+    <p>The angle at the bottom left, between the x-axis and $r$, is $\arctan\big(\frac{y'}{x'}\big)$.</p>
+
+    <h3>The arm triangle</h3>
+    <p>Now it gets more interesting. The arm triangle, formed by $l_0$, $l_1$ and $r$, has no right angle, so we use the <em>law of cosines</em>:</p>
+    <p>$$a^2 = b^2 + c^2 - 2bc \cos(\alpha)$$</p>
+    <p>where $a$, $b$ and $c$ are the sides of a triangle and $\alpha$ is the angle between $b$ and $c$. In our triangle $a = r$, $b = l_0$ and $c = l_1$. The angle $\alpha$ sits at the elbow, between the two links. A straight arm would make it $\pi$, and the elbow joint bends it away from straight by $|q_1|$, so $\alpha = \pi - |q_1|$. Since $\cos(\pi - |q_1|) = -\cos(q_1)$, this gives</p>
+    <p>$$r^2 = l_0^2 + l_1^2 + 2 l_0 l_1 \cos(q_1)$$</p>
+    <p>Rearranging and plugging in $r^2$ from the triangle under $r$ gives us the elbow angle:</p>
+    <p>$$q_1 = \arccos\left(\frac{x'^2 + y'^2 - l_0^2 - l_1^2}{2 l_0 l_1}\right)$$</p>
+    <p>Two things are hiding in this formula. First, if the fraction is larger than 1 or smaller than −1, there is no solution: the wrist is simply out of reach. Second, cosine is symmetric, so $-q_1$ works just as well as $q_1$. These are the two mirror-image ways to reach the same point, with the elbow bent one way or the other, like holding your arm with the elbow up or down. $\arccos$ always returns the positive angle, which bends the elbow counterclockwise. The picture shows the other solution: there the elbow bends clockwise, so $q_1$ is negative.</p>
+
+    <h3>The elbow triangle</h3>
+    <p>The elbow triangle has a right angle at its top corner, where the extension of $l_0$ meets the perpendicular from $p_2$. Its hypotenuse is $l_1$ and its angle at the elbow is the elbow bend, so the side along the extension of $l_0$ has length $l_1 \cos(q_1)$ and the side from the right angle to $p_2$ has length $l_1 \sin(q_1)$. (In the picture $q_1$ is negative, so strictly that second side is $|l_1 \sin(q_1)|$. We'll deal with the sign in a moment.)</p>
+
+    <h3>The arm and elbow triangles together</h3>
+    <p>The first joint angle $q_0$ is the angle between the x-axis and $l_0$. In the picture it's the angle of the triangle under $r$ plus the arm triangle's angle at the base. We already have the first. For the second, look at the arm and elbow triangles together: they form one big right triangle with $r$ as its hypotenuse. Its side along $l_0$ is $l_0 + l_1 \cos(q_1)$ and the opposite side is $l_1 \sin(q_1)$, so its angle at the base is $\arctan\Big(\frac{l_1 \sin(q_1)}{l_0 + l_1 \cos(q_1)}\Big)$, up to its sign.</p>
+    <p>Here the sign of $q_1$ matters. In the picture $q_1$ is negative, so this arctangent is negative too, and subtracting it adds the arm triangle's angle. For the other elbow solution it's positive and gets subtracted, which puts $l_0$ on the other side of $r$. One formula covers both cases:</p>
+    <p>$$q_0 = \arctan\left(\frac{y'}{x'}\right) - \arctan\left(\frac{l_1 \sin(q_1)}{l_0 + l_1 \cos(q_1)}\right)$$</p>
+    <p>The only angle left is $q_2$. Since the joint angles add up to the end-effector rotation, $\phi = q_0 + q_1 + q_2$, we get</p>
+    <p>$$q_2 = \phi - q_0 - q_1$$</p>
+    <div class="note">
+      <p>The plain arctangent only returns angles between $-\frac{\pi}{2}$ and $\frac{\pi}{2}$, so it can't tell a wrist at $(1, 1)$ from one at $(-1, -1)$. In code, always use the two-argument version, <code>atan2(y', x')</code> and <code>atan2(l1·sin(q1), l0 + l1·cos(q1))</code>, which looks at the signs of both arguments and returns the correct angle in every quadrant.</p>
+    </div>
+
+    <h2>Seeing it in action</h2>
+    <p>The demo below runs exactly these formulas. The sliders now set $x$, $y$ and $\phi$, and the readout shows the three joint angles. Every time you move a slider, the configuration is computed with the equations above and then used to draw the robot. It always picks the positive $\arccos$, so the elbow bends counterclockwise, the mirror image of the picture. If you ask for a pose the arm can't reach, it stays at its last solution and tells you so.</p>
+    <arm-demo mode="inverse"></arm-demo>
+    <p>Now that earlier challenge takes five seconds: set $x$, $y$ and $\phi$ to zero, and the joint angles show up in the readout.</p>
+  </div>
+
+  <nav class="pager" id="pager" aria-label="Series navigation"></nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+<script type="module">
+  import { renderPager } from "../../assets/js/posts.js";
+  renderPager(document.getElementById("pager"), "inverse-kinematics");
+</script>
+</body>
+</html>

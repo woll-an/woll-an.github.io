@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Where is the robot? — How robot arms move — Annika Wollschläger</title>
+  <meta name="description" content="Cartesian space, poses and degrees of freedom: how we tell a robot where it is and where it should go.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script type="module" src="../../assets/js/arm-demo.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="../../">Annika W<span>.</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../../#about">About</a>
+      <a href="../../#work">Work</a>
+      <a href="../../#projects">Projects</a>
+      <a href="../../#writing" aria-current="page">Writing</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <header class="article__head">
+    <p class="article__series eyebrow"><a href="../../#writing">How robot arms move</a><span>·</span><span>Part 1</span></p>
+    <h1 class="article__title">Where is the robot?</h1>
+    <p class="article__dek">Before a robot can go anywhere, it needs a way to describe where it is. That description is called a pose.</p>
+  </header>
+
+  <div class="prose">
+    <h2>A shared language for space</h2>
+    <p>Imagine you call a friend.</p>
+    <div class="dialogue">
+      <p><b>You</b>Hey, where are you?</p>
+      <p><b>Friend</b>In the park, on the bench by the entrance near the fountain.</p>
+      <p><b>You</b>Great, I'll be there in twenty minutes.</p>
+    </div>
+    <figure class="illo">
+      <svg viewBox="0 0 640 280" role="img" aria-label="A park seen from the side: trees, benches, an entrance gate and a fountain. An orange arrow points to the bench by the entrance, next to the fountain.">
+        <path class="s s-thin s-mute" d="M20 250 H620"/>
+        <path class="s f-paper" d="M60 112 L92 162 L78 162 L104 212 L16 212 L42 162 L28 162 Z"/>
+        <path class="s" d="M60 212 V250"/>
+        <path class="s" d="M120 221 H180 M120 228 H180 M116 236 H184 M126 221 V250 M174 221 V250"/>
+        <path class="s" d="M225 196 V250"/>
+        <circle class="s f-paper" cx="225" cy="160" r="38"/>
+        <path class="s" d="M270 221 H330 M270 228 H330 M266 236 H334 M276 221 V250 M324 221 V250"/>
+        <rect class="s f-paper" x="348" y="200" width="8" height="50"/>
+        <circle class="s f-paper" cx="352" cy="193" r="6"/>
+        <rect class="s f-paper" x="388" y="200" width="8" height="50"/>
+        <circle class="s f-paper" cx="392" cy="193" r="6"/>
+        <path class="s s-acc" d="M414 221 H474 M414 228 H474 M410 236 H478 M420 221 V250 M468 221 V250"/>
+        <path class="s f-paper" d="M506 236 H614 V250 H506 Z"/>
+        <path class="s s-thin s-mute" d="M514 243 H606"/>
+        <rect class="s f-paper" x="553" y="196" width="14" height="40"/>
+        <path class="s f-paper" d="M528 196 H592 L582 208 H538 Z"/>
+        <path class="s" d="M560 196 V168"/>
+        <path class="s s-thin s-mute" d="M560 168 Q540 160 532 196 M560 168 Q580 160 588 196 M560 168 Q548 150 538 186 M560 168 Q572 150 582 186"/>
+        <path class="s s-thin s-mute" d="M531 210 Q526 222 520 236 M589 210 Q594 222 600 236"/>
+        <path class="s s-acc" d="M388 104 Q436 116 443 188"/>
+        <path class="f-acc" d="M444 200 L437.9 188.5 L447.8 187.6 Z"/>
+        <text class="t t-acc" x="378" y="108" text-anchor="end">here</text>
+      </svg>
+      <figcaption>The bench by the fountain.</figcaption>
+    </figure>
+    <p>The next day, you call your robot.</p>
+    <div class="dialogue">
+      <p><b>You</b>Hey, where are you?</p>
+      <p><b>Robot</b>At $[0.1, 0.2, 0]^T$.</p>
+      <p><b>You</b>Great, I'll be there in… wait, where?</p>
+    </div>
+    <p>You and the robot don't speak the same language. Your friend described a place using landmarks, and that only works because you both know those landmarks and can recognize them. The robot has neither the knowledge nor the senses to do that.</p>
+    <p>Landmarks fail people too. Change the scenery:</p>
+    <div class="dialogue">
+      <p><b>You</b>Hey, where are you?</p>
+      <p><b>Friend</b>In the middle of the desert, next to a gray rock near a dune.</p>
+      <p><b>You</b>Great, I'll be there in… wait, where?</p>
+    </div>
+    <figure class="illo">
+      <svg viewBox="0 0 640 280" role="img" aria-label="A desert of near-identical dunes with several gray rocks and orange question marks: no landmark tells one place from another.">
+        <circle class="s s-mute" cx="560" cy="62" r="14"/>
+        <path class="s s-thin s-mute" d="M582 62 L590 62"/>
+        <path class="s s-thin s-mute" d="M575.6 77.6 L581.2 83.2"/>
+        <path class="s s-thin s-mute" d="M560 84 L560 92"/>
+        <path class="s s-thin s-mute" d="M544.4 77.6 L538.8 83.2"/>
+        <path class="s s-thin s-mute" d="M538 62 L530 62"/>
+        <path class="s s-thin s-mute" d="M544.4 46.4 L538.8 40.8"/>
+        <path class="s s-thin s-mute" d="M560 40 L560 32"/>
+        <path class="s s-thin s-mute" d="M575.6 46.4 L581.2 40.8"/>
+        <path class="s s-thin s-mute" d="M20 150 H620"/>
+        <path class="f-paper" d="M70 150 C110 144 120.8 118 140 118 C156 126 198 146 230 150"/>
+        <path class="f-rule" d="M140 118 C156 126 198 146 230 150 L175.2 150 C159.2 140.4 146.4 130.8 140 118 Z"/>
+        <path class="s s-thin" d="M140 118 C146.4 130.8 159.2 140.4 175.2 150"/>
+        <path class="s" d="M70 150 C110 144 120.8 118 140 118 C156 126 198 146 230 150"/>
+        <path class="f-paper" d="M390 150 C432.5 144 439.6 112 460 112 C477 120 526 146 560 150"/>
+        <path class="f-rule" d="M460 112 C477 120 526 146 560 150 L497.4 150 C480.4 138.6 466.8 127.2 460 112 Z"/>
+        <path class="s s-thin" d="M460 112 C466.8 127.2 480.4 138.6 497.4 150"/>
+        <path class="s" d="M390 150 C432.5 144 439.6 112 460 112 C477 120 526 146 560 150"/>
+        <path class="s" d="M20 250 H620"/>
+        <path class="f-paper" d="M30 250 C92.5 244 120 168 150 168 C175 176 230 246 280 250"/>
+        <path class="f-rule" d="M150 168 C175 176 230 246 280 250 L205 250 C180 225.4 160 200.8 150 168 Z"/>
+        <path class="s s-thin" d="M150 168 C160 200.8 180 225.4 205 250"/>
+        <path class="s" d="M30 250 C92.5 244 120 168 150 168 C175 176 230 246 280 250"/>
+        <path class="f-paper" d="M340 250 C397.5 244 422.4 160 450 160 C473 168 524 246 570 250"/>
+        <path class="f-rule" d="M450 160 C473 168 524 246 570 250 L500.6 250 C477.6 223 459.2 196 450 160 Z"/>
+        <path class="s s-thin" d="M450 160 C459.2 196 477.6 223 500.6 250"/>
+        <path class="s" d="M340 250 C397.5 244 422.4 160 450 160 C473 168 524 246 570 250"/>
+        <path class="s f-mute" d="M282 250 L286 238 L296 232 L309 237 L314 250 Z"/>
+        <path class="s f-mute" d="M582 250 L586 238 L596 232 L609 237 L614 250 Z"/>
+        <path class="s f-mute" d="M240.4 150 L242.8 142.8 L248.8 139.2 L256.6 142.2 L259.6 150 Z"/>
+        <path class="s f-mute" d="M362.4 150 L364.8 142.8 L370.8 139.2 L378.6 142.2 L381.6 150 Z"/>
+        <text class="t-serif t-acc" x="210" y="92" text-anchor="middle">?</text>
+        <text class="t-serif t-acc" x="330" y="212" text-anchor="middle">?</text>
+        <text class="t-serif t-acc" x="520" y="100" text-anchor="middle">?</text>
+        <text class="t-serif t-acc" x="80" y="200" text-anchor="middle">?</text>
+      </svg>
+      <figcaption>Which dune? Which rock?</figcaption>
+    </figure>
+    <p>Every rock and dune looks the same, and the wind keeps reshaping them. So you try something else:</p>
+    <div class="dialogue">
+      <p><b>You</b>Hey, where are you?</p>
+      <p><b>Friend</b>At 22°13'27.8"N 22°06'55.7"E.</p>
+      <p><b>You</b>Great, I'll be there in twenty hours.</p>
+    </div>
+    <p>You grab a GPS device, and twenty hours later you're there. What changed? You switched to a <em>coordinate system</em> that names every point on Earth's surface precisely, and you used a device that translates its own state into that system.</p>
+    <p>We talk to robots the same way. We take the space the robot can move in, its <strong>workspace</strong>, and use a coordinate system that can name every point in it. In robotics this is usually <strong>Cartesian space</strong>: the familiar x- and y-axes from school, plus z in three dimensions.</p>
+
+    <h2>Poses and degrees of freedom</h2>
+    <p>Cartesian space lets us name a point the robot should move to. Often, though, the position alone isn't enough. We also care about the direction the robot's tool points in. A robot with a drill has to drill the hole in the right direction, not just in the right spot. A mobile robot that parks in the right spot but at the wrong angle won't make the neighbors happy.</p>
+    <figure class="illo">
+      <svg viewBox="0 0 640 230" role="img" aria-label="A row of parked cars seen from above. Four sit straight in their bays; the orange one in the middle is parked at an angle across the lines.">
+        <path class="s s-mute" d="M100 40 H540 M100 40 V170 M188 40 V170 M276 40 V170 M364 40 V170 M452 40 V170 M540 40 V170"/>
+        <g><rect class="s f-paper" x="120" y="57" width="48" height="96" rx="10"/><rect class="s s-thin f-rule" x="126" y="72" width="36" height="18" rx="4"/><rect class="s s-thin f-rule" x="126" y="127" width="36" height="12" rx="3"/></g>
+        <g><rect class="s f-paper" x="208" y="57" width="48" height="96" rx="10"/><rect class="s s-thin f-rule" x="214" y="72" width="36" height="18" rx="4"/><rect class="s s-thin f-rule" x="214" y="127" width="36" height="12" rx="3"/></g>
+        <g transform="rotate(32 320 105)"><rect class="s f-acc" x="296" y="57" width="48" height="96" rx="10"/><rect class="s s-thin f-bg" x="302" y="72" width="36" height="18" rx="4"/><rect class="s s-thin f-bg" x="302" y="127" width="36" height="12" rx="3"/></g>
+        <g><rect class="s f-paper" x="384" y="57" width="48" height="96" rx="10"/><rect class="s s-thin f-rule" x="390" y="72" width="36" height="18" rx="4"/><rect class="s s-thin f-rule" x="390" y="127" width="36" height="12" rx="3"/></g>
+        <g><rect class="s f-paper" x="472" y="57" width="48" height="96" rx="10"/><rect class="s s-thin f-rule" x="478" y="72" width="36" height="18" rx="4"/><rect class="s s-thin f-rule" x="478" y="127" width="36" height="12" rx="3"/></g>
+        <path class="s s-thin s-mute dash" d="M60 205 H580"/>
+      </svg>
+      <figcaption>Right spot, wrong angle.</figcaption>
+    </figure>
+    <p>So instead of a point, we describe the robot with a <strong>pose</strong>. In two dimensions a pose has three parts:</p>
+    <ul>
+      <li>the x-coordinate,</li>
+      <li>the y-coordinate,</li>
+      <li>an angle $\phi$ for the rotation.</li>
+    </ul>
+    <figure class="illo">
+      <svg viewBox="0 0 640 300" role="img" aria-label="A pose in the plane: a point at coordinates x and y, with an orange arrow whose angle φ is measured from the x-axis.">
+        <path class="s s-thin s-mute dash" d="M380 130 V265 M380 130 H80 M380 130 H510"/>
+        <path class="s" d="M80 265 H600 M80 265 V25"/>
+        <path class="s" d="M590 259 L600 265 L590 271 M74 35 L80 25 L86 35"/>
+        <path class="s s-acc" d="M380 130 L466.8 69.2"/>
+        <path class="f-acc" d="M478.3 61.2 L470.3 74.1 L463.4 64.3 Z"/>
+        <path class="s s-thin" d="M430 130 A50 50 0 0 0 421 101.3"/>
+        <circle class="f-ink" cx="380" cy="130" r="5"/>
+        <text class="t-serif" x="447" y="124">φ</text>
+        <text class="t-serif" x="380" y="292" text-anchor="middle">x</text>
+        <text class="t-serif" x="60" y="137" text-anchor="middle">y</text>
+      </svg>
+      <figcaption>A 2D pose: position (x, y) and angle φ.</figcaption>
+    </figure>
+    <p>These three numbers are exactly enough: the robot can't move without changing at least one of them. If we left out y, the robot could slide up and down without its "pose" changing, so we'd be missing information. That's why we say a two-dimensional space has three <strong>degrees of freedom</strong>.</p>
+    <p>Each extra dimension adds more. In three dimensions we need x, y and z, plus three angles (for example roll, pitch and yaw): six degrees of freedom. In general, an $n$-dimensional space has $n$ translations and $\frac{n(n-1)}{2}$ rotations, so four dimensions would already need ten numbers. Robots aren't built for that one yet.</p>
+    <p>Here's the arm we'll use throughout the series. It lives in a plane, and the readout below it shows the pose of its end-effector, the gold "hand" at the tip. Move the sliders and watch all three numbers change.</p>
+    <arm-demo></arm-demo>
+
+    <h2>Knowing where you are</h2>
+    <p>If someone told you to go to 22°13'27.8"N 22°06'55.7"E, you'd need a device that tells you where you are right now. A robot has the same problem. GPS is far too coarse: a robot loading a dishwasher with 10 cm of error leaves broken plates on the floor. There are sensors that measure the end-effector's position precisely, but they tend to be expensive.</p>
+    <p>For a stationary robot such as an arm, there's a neater solution. We know the robot's geometry, meaning how long each link is, and we can measure how far each motor has turned. From those two things we can <em>compute</em> where the end-effector is. It's like working out where your left index finger is from the length of every bone and the angle of every joint in your body.</p>
+    <p>The relationship between a robot's geometry, its joint angles and the resulting motion in Cartesian space is called <strong>kinematics</strong>. Before we get to kinematics, though, we need a tool that turns up everywhere in robotics: the transformation matrix.</p>
+  </div>
+
+  <nav class="pager" id="pager" aria-label="Series navigation"></nav>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Annika Wollschläger</span>
+    <nav aria-label="Elsewhere">
+      <a href="https://github.com/woll-an">GitHub</a>
+      <a href="https://www.linkedin.com/in/annika-wollschl%C3%A4ger/">LinkedIn</a>
+    </nav>
+  </div>
+</footer>
+<script type="module">
+  import { renderPager } from "../../assets/js/posts.js";
+  renderPager(document.getElementById("pager"), "robot-pose");
+</script>
+</body>
+</html>
