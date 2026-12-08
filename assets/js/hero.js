@@ -25,7 +25,9 @@ function update() {
     chapters.forEach((c, i) => c.classList.toggle("is-active", i === active));
     dots.forEach((d, i) => d.classList.toggle("is-on", i === active));
   }
-  intro.style.opacity = String(Math.max(0, 1 - story.progress * 5));
+  const introOpacity = Math.max(0, 1 - story.progress * 5);
+  intro.style.opacity = String(introOpacity);
+  intro.style.pointerEvents = introOpacity > 0.1 ? "" : "none";
   header?.classList.toggle("is-solid", rect.bottom < 64);
   story.listeners.forEach((fn) => fn(story));
 }

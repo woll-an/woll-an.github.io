@@ -126,7 +126,7 @@ a:hover { color: var(--accent-ink); }
 .hero__cue::before { content: ""; width: 1px; height: 2.5rem; background: linear-gradient(var(--accent), transparent); animation: cue 2.2s ease-in-out infinite; }
 @keyframes cue { 50% { transform: translateY(.5rem); } }
 
-.hero__chapters { position: relative; z-index: 3; margin-top: -100vh; margin-top: -100svh; }
+.hero__chapters { position: relative; z-index: 3; margin-top: -100vh; margin-top: -100svh; pointer-events: none; }
 .chapter { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; }
 .chapter:first-child { min-height: 70vh; }
 .chapter__card {
@@ -136,6 +136,7 @@ a:hover { color: var(--accent-ink); }
   border: 1px solid rgba(255, 255, 255, .1);
   border-radius: var(--radius);
   backdrop-filter: blur(14px);
+  pointer-events: auto;
   opacity: 0; transform: translateY(24px); transition: opacity .8s ease, transform .8s ease;
 }
 .chapter.is-active .chapter__card { opacity: 1; transform: none; }
